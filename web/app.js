@@ -5,18 +5,15 @@ const KEY = 'revora_web_v1';
 // ---- Firebase (Auth + Firestore, plano Spark grátis, sem Storage) ----
 // SDK compat via CDN (ver index.html). Se o CDN não carregar (offline),
 // o site continua funcionando só com localStorage.
+// A configuração vem de web/firebase-config.js (gitignored, não commitado),
+// carregado antes deste arquivo. Sem ele, o login/sincronização ficam
+// desativados e o site segue só com localStorage.
 // A apiKey do Firebase Web NÃO é uma chave secreta: ela só identifica o
 // projeto no cliente; o acesso real é controlado pelas regras do Firestore
-// (firestore.rules) e pelo Authentication.
-const FIREBASE_CONFIG = {
-  apiKey: 'AIzaSyDkEMQpvZUa4Je9XODiHDz3isU-TJmFq8Q',
-  authDomain: 'revora-a7336.firebaseapp.com',
-  projectId: 'revora-a7336',
-  storageBucket: 'revora-a7336.firebasestorage.app',
-  messagingSenderId: '546350618793',
-  appId: '1:546350618793:web:fa9e066edbd65fbea471b8',
-  measurementId: 'G-F3HTF1CJ66'
-};
+// (firestore.rules) e pelo Authentication. Mesmo assim, ela não fica
+// commitada no repositório (o GitHub sinaliza chaves do Google commitadas).
+const FIREBASE_CONFIG = (typeof window !== 'undefined' && window.FIREBASE_CONFIG) || null;
+let firebaseConfigMissing = false;
 let fb = null; // { auth, db } quando o Firebase está disponível
 let currentUser = null; // { uid, email, displayName } ou null
 let lastSyncAt = null;
@@ -24,6 +21,12 @@ let cloudSyncTimer = null;
 let applyingCloudData = false;
 function firebaseAvailable() { return typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length > 0; }
 function initFirebase() {
+  if (!FIREBASE_CONFIG || !FIREBASE_CONFIG.apiKey) {
+    firebaseConfigMissing = true;
+    console.warn('REVORA: firebase-config.js não encontrado (ou sem apiKey) — login e sincronização desativados; funcionando só com localStorage. Copie web/firebase-config.example.js para web/firebase-config.js e preencha a apiKey.');
+    setSyncStatus('Login desativado: arquivo firebase-config.js não encontrado — funcionando só localmente. Copie firebase-config.example.js para firebase-config.js e preencha a apiKey.');
+    return;
+  }
   if (typeof firebase === 'undefined') { setSyncStatus('Firebase indisponível (sem internet) — funcionando só localmente.'); return; }
   try {
     if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
@@ -147,6 +150,7 @@ function renderAuth() {
     $('#logoutBtn').addEventListener('click', authLogout);
   } else {
     box.innerHTML = `<p class="muted">Sem login, tudo fica só neste navegador. Com login (grátis, sem pagamento), seus projetos vão para a nuvem.</p>
+      ${firebaseConfigMissing ? '<p class="muted"><b>Login desativado:</b> arquivo firebase-config.js não encontrado. Copie web/firebase-config.example.js para web/firebase-config.js e preencha a apiKey para ativar o login.</p>' : ''}
       <label>E-mail<input type="email" id="authEmail" placeholder="voce@exemplo.com"></label>
       <label>Senha<input type="password" id="authPass" placeholder="mínimo 6 caracteres"></label>
       <p id="syncStatus" class="muted"></p><p id="lastSync" class="muted"></p>
@@ -157,7 +161,8 @@ function renderAuth() {
     $('#signupBtn').addEventListener('click', () => authEmail('signup'));
     $('#googleBtn').addEventListener('click', authGoogle);
   }
-  setSyncStatus(currentUser ? 'Logado como ' + currentUser.email + '.' : 'Não logado — dados só neste navegador.');
+  if (firebaseConfigMissing) setSyncStatus('Login desativado: arquivo firebase-config.js não encontrado — funcionando só localmente.');
+  else setSyncStatus(currentUser ? 'Logado como ' + currentUser.email + '.' : 'Não logado — dados só neste navegador.');
 }
 // Visibilidade: projeto privado por padrão; público só se o dono escolher.
 function isVisibleToMe(p) {

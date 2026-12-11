@@ -17,6 +17,15 @@ Sem login, funciona só com localStorage. Com login (aba Perfil), sincroniza com
 > e o Gabriel não vai pagar nada. Por isso as fotos continuam **só no navegador** (localStorage);
 > na sincronização, só vão para a nuvem as fotos com URL http(s) (ex.: capa de exemplo do Unsplash).
 > Fotos locais (data URL) nunca saem do navegador.
+>
+> **Configuração do Firebase (1 vez):** copie `firebase-config.example.js` para
+> `firebase-config.js` (no mesmo diretório) e preencha a `apiKey` com a chave real do projeto
+> (Firebase Console → Project settings → Your apps → REVORA web). O arquivo
+> `firebase-config.js` está no `.gitignore` e **nunca vai para o git** — sem ele, o site
+> continua funcionando só com localStorage e o login fica desativado (com um aviso no Perfil).
+> A apiKey do Firebase Web é um identificador público do cliente (o acesso real é controlado
+> pelas regras do Firestore + Authentication, não pela chave), mas o GitHub sinaliza chaves do
+> Google commitadas — por isso ela saiu do código commitado.
 
 ## O que tem
 
@@ -69,12 +78,14 @@ só no Firebase Authentication), localização ou contatos.
 
 ## Arquivos
 
-- `index.html` — estrutura da página e das 6 abas (+ scripts do Firebase via CDN)
+- `index.html` — estrutura da página e das 6 abas (+ scripts do Firebase via CDN e `firebase-config.js`)
 - `styles.css` — tema escuro (#0E0F13, laranja #FF5A1F)
-- `app.js` — toda a lógica: projetos, diário, galeria, curtidas, comentários, filtros, login e sincronização Firebase
+- `app.js` — toda a lógica: projetos, diário, galeria, curtidas, comentários, filtros, login e sincronização Firebase (lê a config de `window.FIREBASE_CONFIG`; sem ela, segue só com localStorage)
+- `firebase-config.example.js` — modelo da configuração do Firebase, com `apiKey: 'COLE_SUA_API_KEY_AQUI'` (vai para o git)
+- `firebase-config.js` — configuração real do Firebase (**não vai para o git** — está no `.gitignore`; crie a partir do exemplo)
 - `README.md` — este arquivo
 - `../firestore.rules` — regras de segurança do Firestore (colar no console, ver acima)
-- `../firebase/config.json` — identificação do projeto Firebase (sem apiKey; a apiKey do app web está em `app.js`, como é o padrão do Firebase — ela só identifica o projeto, o acesso real é controlado pelas regras + Authentication)
+- `../firebase/config.json` — identificação do projeto Firebase (sem apiKey)
 
 ## Próximos passos (quando o Gabriel quiser)
 

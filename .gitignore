@@ -13,3 +13,5 @@ tools/
 .DS_Store
 Thumbs.db
 app/
+# Firebase: configuração real nunca vai para o git (ver web/firebase-config.example.js)
+web/firebase-config.js
