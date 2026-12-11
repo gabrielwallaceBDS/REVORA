@@ -41,7 +41,18 @@ function seed() {
   ];
 }
 
-let state = load();
+// Semana da votação da capa: segunda-feira da semana atual (ISO, formato AAAA-MM-DD).
+// Um voto vale só para a semana dele; na segunda seguinte os votos zeram.
+function weekKey(date) {
+  const d = date ? new Date(date) : new Date();
+  const day = (d.getDay() + 6) % 7; // segunda = 0
+  d.setDate(d.getDate() - day);
+  return d.toISOString().slice(0, 10);
+}
+function freshCoverVotes() { return { week: weekKey(), votes: {} }; }
+
+let state = null;
+state = load();
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
@@ -50,23 +61,76 @@ function load() {
       if (Array.isArray(d.projects) && d.projects.length > 0) {
         // migração: projetos salvos antes do progresso ganham progress 0
         d.projects.forEach(p => { if (typeof p.progress !== 'number') p.progress = 0; });
+        // migração: votos da capa da semana (um por categoria, por semana)
+        if (!d.coverVotes || typeof d.coverVotes !== 'object') d.coverVotes = freshCoverVotes();
+        if (d.coverVotes.week !== weekKey()) d.coverVotes = freshCoverVotes();
+        if (!d.coverVotes.votes || typeof d.coverVotes.votes !== 'object') d.coverVotes.votes = {};
+        // migração: avisos já lidos (ids de atualizações do diário)
+        if (!Array.isArray(d.seenUpdateIds)) d.seenUpdateIds = [];
         return d;
       }
       // estado salvo vazio (ex.: salvo sem projetos): não devolve feed vazio,
       // cai para o re-seed abaixo com os 2 projetos de exemplo.
     }
   } catch (e) { /* dados corrompidos: recomeça com os exemplos */ }
-  const d = { projects: seed() };
+  const d = { projects: seed(), coverVotes: freshCoverVotes(), seenUpdateIds: [] };
   save(d); return d;
 }
 function save(d) { state = d; try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { alert('Não consegui salvar (localStorage cheio ou bloqueado).'); } }
 const projects = () => state.projects;
 const byId = id => projects().find(p => p.id === id);
 
+// ---- Revista / Capa da semana ----
+// Um voto por categoria por semana. Votar em outro projeto da mesma categoria
+// move o voto; votar de novo no mesmo projeto remove o voto.
+function coverVoteFor(category) {
+  if (!state.coverVotes || state.coverVotes.week !== weekKey()) state.coverVotes = freshCoverVotes();
+  return state.coverVotes.votes[category] || null;
+}
+function isCoverOfWeek(p) { return coverVoteFor(p.category) === p.id; }
+function toggleCoverVote(p) {
+  if (!state.coverVotes || state.coverVotes.week !== weekKey()) state.coverVotes = freshCoverVotes();
+  if (state.coverVotes.votes[p.category] === p.id) delete state.coverVotes.votes[p.category];
+  else state.coverVotes.votes[p.category] = p.id;
+  save(state);
+}
+function coverWinnerFor(category) {
+  const id = coverVoteFor(category);
+  return id ? byId(id) || null : null;
+}
+
+// ---- Avisos ----
+// Não lidas = atualizações do diário de projetos seguidos cujo id ainda não
+// foi marcado como visto. Abrir a aba Avisos marca todas as atuais como lidas.
+function followedDiaryUpdates() {
+  const updates = [];
+  projects().filter(p => p.followed).forEach(p => p.diary.forEach(d => updates.push({ p, d })));
+  updates.sort((a, b) => (b.d.date < a.d.date ? -1 : b.d.date > a.d.date ? 1 : 0));
+  return updates;
+}
+function unreadAvisosCount() {
+  const seen = new Set(state.seenUpdateIds || []);
+  return followedDiaryUpdates().filter(({ d }) => !seen.has(d.id)).length;
+}
+function markAvisosSeen() {
+  const seen = new Set(state.seenUpdateIds || []);
+  followedDiaryUpdates().forEach(({ d }) => seen.add(d.id));
+  state.seenUpdateIds = Array.from(seen);
+  save(state);
+}
+function updateNoticesBadge() {
+  const n = unreadAvisosCount();
+  const badge = $('#noticesBadge');
+  if (!badge) return;
+  badge.textContent = n > 0 ? String(n) : '';
+  badge.classList.toggle('hidden', n === 0);
+}
+
 // ---- navegação ----
 let currentTab = 'home';
 function showTab(name) {
   currentTab = name;
+  if (name === 'notices') markAvisosSeen();
   $$('.tab').forEach(s => s.classList.remove('active'));
   const el = $('#tab-' + name) || $('#detail');
   if (name === 'detail') { $('#detail').classList.remove('hidden'); $('#detail').classList.add('active'); }
@@ -79,7 +143,7 @@ $('#tabs').addEventListener('click', e => { const b = e.target.closest('button[d
 $('#restoreSeedsBtn').addEventListener('click', () => {
   if (!confirm('Restaurar os 2 projetos de exemplo? Isso apaga os projetos atuais salvos neste navegador.')) return;
   localStorage.removeItem(KEY);
-  state = { projects: seed() };
+  state = { projects: seed(), coverVotes: freshCoverVotes(), seenUpdateIds: [] };
   save(state); renderAll();
 });
 $('#backBtn').addEventListener('click', () => showTab(currentTab === 'detail' ? 'home' : currentTab));
@@ -98,7 +162,7 @@ function cardHtml(p) {
   return `<article class="card project-card" data-id="${p.id}" tabindex="0">
     ${coverHtml(p)}
     <div class="body">
-      <h3>${esc(p.name)} ${p.pinned ? '<span class="chip gold">📌 Fixado</span>' : ''}</h3>
+      <h3>${esc(p.name)} ${p.pinned ? '<span class="chip gold">📌 Fixado</span>' : ''} ${isCoverOfWeek(p) ? '<span class="chip gold">📰 Capa da semana</span>' : ''}</h3>
       <div><span class="chip">${esc(p.category)}</span>${p.subcategory ? `<span class="chip">${esc(p.subcategory)}</span>` : ''}<span class="chip grey">${esc(p.status)}</span></div>
       <p class="muted">${esc(p.description)}</p>
       ${progressHtml(p)}
@@ -113,10 +177,42 @@ function bindCards(container) {
     card.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
   });
 }
+function renderCoverOfWeek() {
+  const categories = ['Automotivo', 'Carros em jogos', 'Outra'];
+  $('#coverOfWeek').innerHTML = categories.map(cat => {
+    const winner = coverWinnerFor(cat);
+    if (!winner) return `<div class="card cover-winner empty"><h3>${esc(cat)}</h3><p class="muted">Ainda sem voto nesta semana. Abra um projeto da categoria e vote em "Votar capa da semana".</p></div>`;
+    return `<article class="card project-card cover-winner" data-id="${winner.id}" tabindex="0">
+      ${coverHtml(winner)}
+      <div class="body">
+        <h3>📰 Capa da semana — ${esc(cat)}</h3>
+        <p><b>${esc(winner.name)}</b></p>
+        <p class="muted">${esc(winner.description)}</p>
+      </div>
+    </article>`;
+  }).join('');
+  bindCards($('#coverOfWeek'));
+}
+function renderNotices() {
+  const updates = followedDiaryUpdates();
+  $('#noticesList').innerHTML = updates.map(({ p, d }) => `<div class="update-item" data-id="${p.id}" tabindex="0">
+      ${d.photo ? `<img src="${d.photo}" alt="Foto da atualização ${esc(d.title)}">` : ''}
+      <div><b>${esc(d.title)}</b> ${d.milestone ? '<span class="chip gold">⭐ Marco</span>' : ''}
+      <span class="muted">${esc(d.date)} · ${esc(p.name)}</span>
+      <p class="muted">${esc(d.text)}</p></div>
+    </div>`).join('') || '<p class="muted">Nenhum aviso ainda. Siga um projeto para receber as atualizações do diário dele aqui.</p>';
+  $$('.update-item', $('#noticesList')).forEach(el => {
+    const open = () => openDetail(el.dataset.id);
+    el.addEventListener('click', open);
+    el.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
+  });
+  updateNoticesBadge();
+}
 function renderFeed() {
   const list = [...projects()].sort((a, b) => (b.pinned - a.pinned) || (b.createdAt < a.createdAt ? -1 : 1));
   $('#feed').innerHTML = list.map(cardHtml).join('') || '<p class="muted">Nenhum projeto ainda. Crie o primeiro na aba Criar.</p>';
   bindCards($('#feed'));
+  renderCoverOfWeek();
   renderLatestUpdates();
 }
 function renderLatestUpdates() {
@@ -199,7 +295,7 @@ function renderDetail() {
     <div class="card">
       ${coverHtml(p)}
       <h1>${esc(p.name)}</h1>
-      <div><span class="chip">${esc(p.category)}</span>${p.subcategory ? `<span class="chip">${esc(p.subcategory)}</span>` : ''}<span class="chip grey">${esc(p.status)}</span>${p.pinned ? '<span class="chip gold">📌 Fixado</span>' : ''}</div>
+      <div><span class="chip">${esc(p.category)}</span>${p.subcategory ? `<span class="chip">${esc(p.subcategory)}</span>` : ''}<span class="chip grey">${esc(p.status)}</span>${p.pinned ? '<span class="chip gold">📌 Fixado</span>' : ''}${isCoverOfWeek(p) ? '<span class="chip gold">📰 Capa da semana</span>' : ''}</div>
       <p>${esc(p.description)}</p>
       ${progressHtml(p)}
       ${p.goal ? `<p><b>Objetivo:</b> ${esc(p.goal)}</p>` : ''}
@@ -215,6 +311,10 @@ function renderDetail() {
         <button class="btn" id="pinBtn">${p.pinned ? '📌 Fixado' : '📍 Fixar'}</button>
         <button class="btn" id="editBtn">✏️ Editar</button>
       </div>
+      <div class="row" style="margin-top:.6rem">
+        <button class="btn ${isCoverOfWeek(p) ? 'active' : ''}" id="coverVoteBtn">${isCoverOfWeek(p) ? '📰 Capa da semana — remover voto' : '📰 Votar capa da semana'}</button>
+      </div>
+      ${(() => { const w = coverWinnerFor(p.category); return (w && w.id !== p.id) ? `<p class="muted">Você já votou em <b>${esc(w.name)}</b> nesta categoria nesta semana — votar aqui move seu voto para este projeto.</p>` : `<p class="muted">Um voto por categoria por semana. Votar de novo no mesmo projeto remove o voto.</p>`; })()}
     </div>
 
     <h2>Galeria</h2>
@@ -274,6 +374,7 @@ function renderDetail() {
   drawDiary();
   $('#milestonesBtn').addEventListener('click', () => { onlyMilestones = !onlyMilestones; $('#milestonesBtn').textContent = onlyMilestones ? 'Mostrar todas' : 'Só os marcos'; drawDiary(); });
   $('#likeBtn').addEventListener('click', () => { p.liked = !p.liked; p.likes += p.liked ? 1 : -1; refresh(); });
+  $('#coverVoteBtn').addEventListener('click', () => { toggleCoverVote(p); refresh(); });
   $('#followBtn').addEventListener('click', () => { p.followed = !p.followed; refresh(); });
   $('#pinBtn').addEventListener('click', () => { p.pinned = !p.pinned; refresh(); });
   $('#editBtn').addEventListener('click', () => startEdit(p));
@@ -289,7 +390,7 @@ function renderDetail() {
     const title = $('#dTitle').value.trim(); if (!title) return alert('Dê um título para a atualização.');
     const entry = { id: uid(), title, text: $('#dText').value.trim(), date: today(), milestone: $('#dMilestone').checked, photo: '' };
     const f = $('#dPhoto').files[0];
-    const done = () => { p.diary.unshift(entry); refresh(); };
+    const done = () => { p.diary.unshift(entry); (state.seenUpdateIds = state.seenUpdateIds || []).push(entry.id); refresh(); };
     if (f) readFile(f, src => { entry.photo = src; done(); }); else done();
   });
   $('#addCommentBtn').addEventListener('click', () => {
@@ -370,7 +471,8 @@ $('#cancelEditBtn').addEventListener('click', resetForm);
 
 // ---- render geral ----
 function renderAll() {
-  renderFeed(); renderProjects(); renderExplore(); renderProfile();
+  renderFeed(); renderProjects(); renderExplore(); renderNotices(); renderProfile();
+  updateNoticesBadge();
   if (detailId) renderDetail();
 }
 toggleInGame(); toggleCustomSub(); renderAll();
