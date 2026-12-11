@@ -76,7 +76,11 @@
             <option>Em andamento</option><option>Pausado</option><option>Concluído</option>
           </select>
         </label>
-        <label>Foto de capa<input type="file" id="fCover" accept="image/*"></label>
+      </div>
+      <div class="dropzone" id="coverDropzone">
+        <label>Foto de capa — arraste a foto aqui ou clique para escolher<input type="file" id="fCover" accept="image/*"></label>
+        <p class="drop-hint">Você pode arrastar uma foto do seu computador para cá, ou clicar para escolher da galeria.</p>
+        <p class="drop-error hidden" id="coverDropError"></p>
       </div>
       <div id="coverPreview" class="cover-preview hidden"></div>
 
@@ -150,6 +154,8 @@
     <div id="detailContent"></div>
   </section>
 </main>
+
+<div id="dropOverlay" class="drop-overlay hidden"><div>📷 Solte a foto aqui<span id="dropOverlayTarget"></span></div></div>
 
 <footer class="footer muted">REVORA · dados salvos só no seu navegador (localStorage) · sem login, sem Firebase — por enquanto.</footer>
 <script src="app.js"></script>

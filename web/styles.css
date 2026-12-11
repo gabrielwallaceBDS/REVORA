@@ -65,4 +65,10 @@ legend{color:var(--accent);font-weight:700;padding:0 .4rem}
 .diary-entry label{display:block;margin:.5rem 0;font-weight:600}
 .diary-entry input,.diary-entry textarea{width:100%;margin-top:.3rem;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:.6rem;font:inherit}
 input[type="range"]{accent-color:var(--accent)}
+.dropzone{border:2px dashed var(--border);border-radius:12px;padding:.8rem;margin:.7rem 0}
+.dropzone.drag-over{border-color:var(--accent);background:var(--accent-soft);outline:2px dashed var(--accent);outline-offset:-6px}
+.drop-hint{color:var(--muted);font-size:.85rem;margin:.4rem 0 0}
+.drop-error{color:#ff7b7b;font-size:.9rem;font-weight:700;margin:.4rem 0 0}
+.drop-overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(14,15,19,.85);pointer-events:none}
+.drop-overlay>div{border:3px dashed var(--accent);border-radius:16px;padding:2rem 3rem;background:var(--surface);font-size:1.3rem;font-weight:800;text-align:center}
 @media (max-width:600px){.row{grid-template-columns:1fr}.tagline{display:none}}

@@ -319,20 +319,26 @@ function renderDetail() {
 
     <h2>Galeria</h2>
     <div class="gallery" id="gallery">${p.gallery.map((ph, i) => `<figure><img src="${ph.src}" alt="${esc(ph.caption || 'Foto do projeto')}"><figcaption><span>${esc(ph.caption || '')}</span><span class="gallery-actions"><button class="btn small" data-cover-photo="${i}">Usar como capa</button><button class="btn small" data-del-photo="${i}">Excluir</button></span></figcaption></figure>`).join('')}</div>
-    <div class="card form" style="margin-top:.7rem">
-      <label>Adicionar foto à galeria<input type="file" id="galleryFile" accept="image/*"></label>
+    <div class="card form dropzone" id="galleryDropzone" style="margin-top:.7rem">
+      <label>Adicionar foto à galeria — arraste a foto aqui ou clique para escolher<input type="file" id="galleryFile" accept="image/*"></label>
+      <p class="drop-hint">Você pode arrastar uma foto do seu computador para cá, ou clicar para escolher.</p>
+      <p class="drop-error hidden" id="galleryDropError"></p>
+      <div id="galleryPhotoPreview" class="cover-preview hidden"></div>
       <label>Legenda<input id="galleryCaption" maxlength="120" placeholder="Ex.: traseira depois do ajuste"></label>
       <button class="btn primary" id="addPhotoBtn">Adicionar foto</button>
     </div>
 
     <h2>Diário <button class="btn small" id="milestonesBtn">Só os marcos</button></h2>
     <div class="diary" id="diary"></div>
-    <div class="card form">
+    <div class="card form dropzone" id="diaryDropzone">
       <h3>Nova atualização do diário</h3>
       <label>Título *<input id="dTitle" maxlength="120" required></label>
       <label>O que aconteceu?<textarea id="dText" rows="3"></textarea></label>
       <label class="check"><input type="checkbox" id="dMilestone"> É um marco (atualização importante)</label>
-      <label>Foto (opcional)<input type="file" id="dPhoto" accept="image/*"></label>
+      <label>Foto (opcional) — arraste a foto aqui ou clique para escolher<input type="file" id="dPhoto" accept="image/*"></label>
+      <p class="drop-hint">Você pode arrastar uma foto do seu computador para cá, ou clicar para escolher.</p>
+      <p class="drop-error hidden" id="diaryDropError"></p>
+      <div id="diaryPhotoPreview" class="cover-preview hidden"></div>
       <button class="btn primary" id="addDiaryBtn">Publicar atualização</button>
     </div>
 
@@ -381,6 +387,8 @@ function renderDetail() {
   $$('#gallery [data-del-photo]').forEach(b => b.addEventListener('click', () => { p.gallery.splice(+b.dataset.delPhoto, 1); refresh(); }));
   $$('#gallery [data-cover-photo]').forEach(b => b.addEventListener('click', () => { p.cover = p.gallery[+b.dataset.coverPhoto].src; refresh(); }));
   $$('#comments [data-del-comment]').forEach(b => b.addEventListener('click', () => { p.comments = p.comments.filter(c => c.id !== b.dataset.delComment); refresh(); }));
+  attachDropZone($('#galleryDropzone'), stageGalleryFile, $('#galleryDropError'));
+  attachDropZone($('#diaryDropzone'), stageDiaryFile, $('#diaryDropError'));
 
   $('#addPhotoBtn').addEventListener('click', () => {
     const f = $('#galleryFile').files[0]; if (!f) return alert('Escolha uma foto primeiro.');
@@ -402,6 +410,106 @@ function readFile(file, cb) {
   const r = new FileReader(); r.onload = () => cb(r.result); r.readAsDataURL(file);
 }
 
+// ---- arrastar e soltar fotos (drag-and-drop) ----
+// Funciona junto com clicar para escolher: soltar um arquivo só preenche
+// o mesmo campo que o clique preencheria, sem mudar o fluxo de salvar.
+function isImageFile(f) { return !!(f && f.type && f.type.indexOf('image/') === 0); }
+function stageFileIntoInput(input, file) {
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  input.files = dt.files;
+}
+function showDropError(el, msg) { if (!el) return; el.textContent = msg; el.classList.remove('hidden'); }
+function clearDropError(el) { if (!el) return; el.textContent = ''; el.classList.add('hidden'); }
+function attachDropZone(el, onFile, errorEl) {
+  if (!el) return;
+  el.addEventListener('dragenter', e => { e.preventDefault(); el.classList.add('drag-over'); });
+  el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('drag-over'); });
+  el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) el.classList.remove('drag-over'); });
+  el.addEventListener('drop', e => {
+    e.preventDefault(); e.stopPropagation();
+    el.classList.remove('drag-over');
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) return;
+    if (!isImageFile(file)) { showDropError(errorEl, 'Só dá para enviar fotos (imagem). Esse arquivo não é uma imagem.'); return; }
+    clearDropError(errorEl);
+    onFile(file);
+  });
+}
+// Foto de capa (aba Criar/Editar): usa a mesma pré-visualização do clique.
+function handleCoverFile(file) {
+  if (!isImageFile(file)) { showDropError($('#coverDropError'), 'Só dá para enviar fotos (imagem). Esse arquivo não é uma imagem.'); return; }
+  clearDropError($('#coverDropError'));
+  const input = $('#fCover');
+  if (input) stageFileIntoInput(input, file);
+  readFile(file, src => {
+    pendingCover = src;
+    $('#coverPreview').innerHTML = `<img src="${src}" alt="Pré-visualização da capa"> <button type="button" class="btn small" id="removeCover">Remover foto</button>`;
+    $('#coverPreview').classList.remove('hidden');
+    $('#removeCover').addEventListener('click', () => { pendingCover = ''; $('#fCover').value = ''; $('#coverPreview').classList.add('hidden'); $('#coverPreview').innerHTML = ''; });
+  });
+}
+// Galeria do projeto (página do projeto): soltar preenche o campo e mostra
+// a prévia; a foto só entra na galeria ao clicar em "Adicionar foto".
+function stageGalleryFile(file) {
+  const input = $('#galleryFile');
+  if (!input) return false;
+  if (!isImageFile(file)) { showDropError($('#galleryDropError'), 'Só dá para enviar fotos (imagem). Esse arquivo não é uma imagem.'); return false; }
+  clearDropError($('#galleryDropError'));
+  stageFileIntoInput(input, file);
+  readFile(file, src => {
+    const pv = $('#galleryPhotoPreview');
+    if (pv) { pv.innerHTML = `<img src="${src}" alt="Pré-visualização da foto da galeria">`; pv.classList.remove('hidden'); }
+  });
+  return true;
+}
+// Foto da atualização do diário: igual à galeria, entra ao clicar em "Publicar atualização".
+function stageDiaryFile(file) {
+  const input = $('#dPhoto');
+  if (!input) return false;
+  if (!isImageFile(file)) { showDropError($('#diaryDropError'), 'Só dá para enviar fotos (imagem). Esse arquivo não é uma imagem.'); return false; }
+  clearDropError($('#diaryDropError'));
+  stageFileIntoInput(input, file);
+  readFile(file, src => {
+    const pv = $('#diaryPhotoPreview');
+    if (pv) { pv.innerHTML = `<img src="${src}" alt="Pré-visualização da foto do diário">`; pv.classList.remove('hidden'); }
+  });
+  return true;
+}
+// Campo de foto ativo na página: capa (aba Criar) ou galeria (página do projeto).
+function activePhotoTarget() {
+  if (detailId && !$('#detail').classList.contains('hidden')) return { kind: 'gallery', label: ' — ela vai para a galeria do projeto' };
+  if (currentTab === 'create') return { kind: 'cover', label: ' — ela vai para a foto de capa' };
+  return null;
+}
+// Soltar em qualquer outro lugar da página: mostra o overlay e a foto vai
+// para o campo de foto ativo. O navegador nunca abre o arquivo solto.
+let dragDepth = 0;
+window.addEventListener('dragenter', e => {
+  if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
+  e.preventDefault();
+  dragDepth++;
+  const t = activePhotoTarget();
+  if (t) { $('#dropOverlayTarget').textContent = t.label; $('#dropOverlay').classList.remove('hidden'); }
+});
+window.addEventListener('dragover', e => { e.preventDefault(); });
+window.addEventListener('dragleave', e => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) $('#dropOverlay').classList.add('hidden');
+});
+window.addEventListener('dragend', () => { dragDepth = 0; $('#dropOverlay').classList.add('hidden'); });
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  dragDepth = 0;
+  $('#dropOverlay').classList.add('hidden');
+  const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (!file) return;
+  const t = activePhotoTarget();
+  if (!t) return;
+  if (t.kind === 'cover') handleCoverFile(file);
+  else if (t.kind === 'gallery') stageGalleryFile(file);
+});
+
 // ---- criar / editar ----
 let pendingCover = '';
 function subcategoryValue() {
@@ -418,13 +526,9 @@ $('#fCategory').addEventListener('change', toggleInGame);
 $('#fSubcategory').addEventListener('change', toggleCustomSub);
 $('#fCover').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return;
-  readFile(f, src => {
-    pendingCover = src;
-    $('#coverPreview').innerHTML = `<img src="${src}" alt="Pré-visualização da capa"> <button type="button" class="btn small" id="removeCover">Remover foto</button>`;
-    $('#coverPreview').classList.remove('hidden');
-    $('#removeCover').addEventListener('click', () => { pendingCover = ''; $('#fCover').value = ''; $('#coverPreview').classList.add('hidden'); $('#coverPreview').innerHTML = ''; });
-  });
+  handleCoverFile(f);
 });
+attachDropZone($('#coverDropzone'), handleCoverFile, $('#coverDropError'));
 
 $('#projectForm').addEventListener('submit', e => {
   e.preventDefault();
