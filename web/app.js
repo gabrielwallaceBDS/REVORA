@@ -11,7 +11,7 @@ function seed() {
   return [
     {
       id: 'seed-s15-real', name: 'Nissan Silvia S15 — restauração e stance',
-      category: 'Automotivo', subcategory: 'JDM', status: 'Em andamento',
+      category: 'Automotivo', subcategory: 'JDM', status: 'Em andamento', progress: 45,
       description: 'Restauração de um Silvia S15 com pegada stance: suspensão, rodas e detalhes originais preservados, com o diário de cada etapa do projeto.',
       goal: 'Deixar o S15 pronto para encontros e fotos, com a stance certa.',
       cover: '', pinned: true, liked: false, likes: 12, followed: true,
@@ -25,7 +25,7 @@ function seed() {
     },
     {
       id: 'seed-s15-fh6', name: 'Nissan Silvia S15 — tune de drift no Forza Horizon 6',
-      category: 'Carros em jogos', subcategory: 'Drift', status: 'Em andamento',
+      category: 'Carros em jogos', subcategory: 'Drift', status: 'Em andamento', progress: 60,
       description: 'Projeto de carro tunado dentro do Forza Horizon 6: build de drift, ajustes finos de tune e um design novo a cada temporada.',
       goal: 'Um tune de drift estável, que segure o ângulo sem perder velocidade.',
       cover: '', pinned: false, liked: false, likes: 23, followed: false,
@@ -45,7 +45,14 @@ let state = load();
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const d = JSON.parse(raw); if (Array.isArray(d.projects)) return d; }
+    if (raw) {
+      const d = JSON.parse(raw);
+      if (Array.isArray(d.projects)) {
+        // migração: projetos salvos antes do progresso ganham progress 0
+        d.projects.forEach(p => { if (typeof p.progress !== 'number') p.progress = 0; });
+        return d;
+      }
+    }
   } catch (e) { /* dados corrompidos: recomeça com os exemplos */ }
   const d = { projects: seed() };
   save(d); return d;
@@ -75,6 +82,10 @@ function coverHtml(p) {
     ? `<div class="cover"><img src="${p.cover}" alt="Foto de capa de ${esc(p.name)}"></div>`
     : `<div class="cover">${p.category === 'Carros em jogos' ? '🎮' : p.category === 'Automotivo' ? '🚗' : '✨'}</div>`;
 }
+function progressHtml(p) {
+  const v = typeof p.progress === 'number' ? p.progress : 0;
+  return `<div class="progress" title="Progresso do projeto: ${v}%"><div class="progress-bar" style="width:${v}%"></div><span class="progress-label">${v}%</span></div>`;
+}
 function cardHtml(p) {
   return `<article class="card project-card" data-id="${p.id}" tabindex="0">
     ${coverHtml(p)}
@@ -82,6 +93,7 @@ function cardHtml(p) {
       <h3>${esc(p.name)} ${p.pinned ? '<span class="chip gold">📌 Fixado</span>' : ''}</h3>
       <div><span class="chip">${esc(p.category)}</span>${p.subcategory ? `<span class="chip">${esc(p.subcategory)}</span>` : ''}<span class="chip grey">${esc(p.status)}</span></div>
       <p class="muted">${esc(p.description)}</p>
+      ${progressHtml(p)}
       <p>❤️ ${p.likes} · 💬 ${p.comments.length} · ${p.followed ? '✅ Seguindo' : 'Seguir'}</p>
     </div>
   </article>`;
@@ -97,6 +109,24 @@ function renderFeed() {
   const list = [...projects()].sort((a, b) => (b.pinned - a.pinned) || (b.createdAt < a.createdAt ? -1 : 1));
   $('#feed').innerHTML = list.map(cardHtml).join('') || '<p class="muted">Nenhum projeto ainda. Crie o primeiro na aba Criar.</p>';
   bindCards($('#feed'));
+  renderLatestUpdates();
+}
+function renderLatestUpdates() {
+  const updates = [];
+  projects().forEach(p => p.diary.forEach(d => updates.push({ p, d })));
+  updates.sort((a, b) => (b.d.date < a.d.date ? -1 : b.d.date > a.d.date ? 1 : 0));
+  const top = updates.slice(0, 8);
+  $('#latestUpdates').innerHTML = top.map(({ p, d }) => `<div class="update-item" data-id="${p.id}" tabindex="0">
+      ${d.photo ? `<img src="${d.photo}" alt="Foto da atualização ${esc(d.title)}">` : ''}
+      <div><b>${esc(d.title)}</b> ${d.milestone ? '<span class="chip gold">⭐ Marco</span>' : ''}
+      <span class="muted">${esc(d.date)} · ${esc(p.name)}</span>
+      <p class="muted">${esc(d.text)}</p></div>
+    </div>`).join('') || '<p class="muted">Nenhuma atualização ainda.</p>';
+  $$('.update-item', $('#latestUpdates')).forEach(el => {
+    const open = () => openDetail(el.dataset.id);
+    el.addEventListener('click', open);
+    el.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
+  });
 }
 function renderProjects() {
   const list = [...projects()].sort((a, b) => b.createdAt < a.createdAt ? -1 : 1);
@@ -118,10 +148,15 @@ function renderExplore() {
     if (q && !(p.name + ' ' + p.description + ' ' + (p.inGame ? p.inGame.game + ' ' + p.inGame.car : '')).toLowerCase().includes(q)) return false;
     return true;
   });
+  const sort = $('#sortBy').value || 'recent';
+  if (sort === 'likes') list.sort((a, b) => b.likes - a.likes);
+  else if (sort === 'comments') list.sort((a, b) => b.comments.length - a.comments.length);
+  else if (sort === 'updates') list.sort((a, b) => b.diary.length - a.diary.length);
+  else list.sort((a, b) => b.createdAt < a.createdAt ? -1 : 1);
   $('#exploreList').innerHTML = list.map(cardHtml).join('') || '<p class="muted">Nenhum projeto bate com esses filtros.</p>';
   bindCards($('#exploreList'));
 }
-['q', 'filterCategory', 'filterSub', 'filterStatus', 'filterFollowed', 'filterMilestones'].forEach(id => {
+['q', 'filterCategory', 'filterSub', 'filterStatus', 'filterFollowed', 'filterMilestones', 'sortBy'].forEach(id => {
   $('#' + id).addEventListener('input', renderExplore);
   $('#' + id).addEventListener('change', renderExplore);
 });
@@ -158,6 +193,7 @@ function renderDetail() {
       <h1>${esc(p.name)}</h1>
       <div><span class="chip">${esc(p.category)}</span>${p.subcategory ? `<span class="chip">${esc(p.subcategory)}</span>` : ''}<span class="chip grey">${esc(p.status)}</span>${p.pinned ? '<span class="chip gold">📌 Fixado</span>' : ''}</div>
       <p>${esc(p.description)}</p>
+      ${progressHtml(p)}
       ${p.goal ? `<p><b>Objetivo:</b> ${esc(p.goal)}</p>` : ''}
       ${g ? `<h2>Ficha do carro no jogo</h2>
         <p><b>Jogo:</b> ${esc(g.game)}<br><b>Carro:</b> ${esc(g.car)}</p>
@@ -174,7 +210,7 @@ function renderDetail() {
     </div>
 
     <h2>Galeria</h2>
-    <div class="gallery" id="gallery">${p.gallery.map((ph, i) => `<figure><img src="${ph.src}" alt="${esc(ph.caption || 'Foto do projeto')}"><figcaption><span>${esc(ph.caption || '')}</span><button class="btn small" data-del-photo="${i}">Excluir</button></figcaption></figure>`).join('')}</div>
+    <div class="gallery" id="gallery">${p.gallery.map((ph, i) => `<figure><img src="${ph.src}" alt="${esc(ph.caption || 'Foto do projeto')}"><figcaption><span>${esc(ph.caption || '')}</span><span class="gallery-actions"><button class="btn small" data-cover-photo="${i}">Usar como capa</button><button class="btn small" data-del-photo="${i}">Excluir</button></span></figcaption></figure>`).join('')}</div>
     <div class="card form" style="margin-top:.7rem">
       <label>Adicionar foto à galeria<input type="file" id="galleryFile" accept="image/*"></label>
       <label>Legenda<input id="galleryCaption" maxlength="120" placeholder="Ex.: traseira depois do ajuste"></label>
@@ -201,12 +237,31 @@ function renderDetail() {
 
   const refresh = () => { save(state); renderDetail(); renderAll(); };
   let onlyMilestones = false;
+  let editingDiaryId = null;
   const drawDiary = () => {
     const list = p.diary.filter(d => !onlyMilestones || d.milestone);
-    $('#diary').innerHTML = list.map(d => `<div class="diary-entry ${d.milestone ? 'milestone' : ''}">
+    $('#diary').innerHTML = list.map(d => {
+      if (d.id === editingDiaryId) {
+        return `<div class="diary-entry ${d.milestone ? 'milestone' : ''}">
+          <label>Título<input id="editDiaryTitle" maxlength="120" value="${esc(d.title)}"></label>
+          <label>O que aconteceu?<textarea id="editDiaryText" rows="3">${esc(d.text)}</textarea></label>
+          <label class="check"><input type="checkbox" id="editDiaryMilestone" ${d.milestone ? 'checked' : ''}> É um marco (atualização importante)</label>
+          <div class="row"><button class="btn primary" data-save-diary="${d.id}">Salvar</button><button class="btn" data-cancel-diary>Cancelar</button></div>
+          ${d.photo ? `<img src="${d.photo}" alt="Foto da atualização ${esc(d.title)}">` : ''}</div>`;
+      }
+      return `<div class="diary-entry ${d.milestone ? 'milestone' : ''}">
       <b>${esc(d.title)}</b> ${d.milestone ? '<span class="chip gold">⭐ Marco</span>' : ''} <span class="muted">${esc(d.date)}</span>
-      <p>${esc(d.text)}</p>${d.photo ? `<img src="${d.photo}" alt="Foto da atualização ${esc(d.title)}">` : ''}</div>`).join('')
-      || '<p class="muted">Nenhuma atualização aqui.</p>';
+      <button class="btn small" data-edit-diary="${d.id}">Editar</button>
+      <p>${esc(d.text)}</p>${d.photo ? `<img src="${d.photo}" alt="Foto da atualização ${esc(d.title)}">` : ''}</div>`;
+    }).join('') || '<p class="muted">Nenhuma atualização aqui.</p>';
+    $$('#diary [data-edit-diary]').forEach(b => b.addEventListener('click', () => { editingDiaryId = b.dataset.editDiary; drawDiary(); }));
+    $$('#diary [data-cancel-diary]').forEach(b => b.addEventListener('click', () => { editingDiaryId = null; drawDiary(); }));
+    $$('#diary [data-save-diary]').forEach(b => b.addEventListener('click', () => {
+      const d = p.diary.find(x => x.id === b.dataset.saveDiary); if (!d) return;
+      const title = $('#editDiaryTitle').value.trim(); if (!title) return alert('Dê um título para a atualização.');
+      d.title = title; d.text = $('#editDiaryText').value.trim(); d.milestone = $('#editDiaryMilestone').checked;
+      editingDiaryId = null; refresh();
+    }));
   };
   drawDiary();
   $('#milestonesBtn').addEventListener('click', () => { onlyMilestones = !onlyMilestones; $('#milestonesBtn').textContent = onlyMilestones ? 'Mostrar todas' : 'Só os marcos'; drawDiary(); });
@@ -215,6 +270,7 @@ function renderDetail() {
   $('#pinBtn').addEventListener('click', () => { p.pinned = !p.pinned; refresh(); });
   $('#editBtn').addEventListener('click', () => startEdit(p));
   $$('#gallery [data-del-photo]').forEach(b => b.addEventListener('click', () => { p.gallery.splice(+b.dataset.delPhoto, 1); refresh(); }));
+  $$('#gallery [data-cover-photo]').forEach(b => b.addEventListener('click', () => { p.cover = p.gallery[+b.dataset.coverPhoto].src; refresh(); }));
   $$('#comments [data-del-comment]').forEach(b => b.addEventListener('click', () => { p.comments = p.comments.filter(c => c.id !== b.dataset.delComment); refresh(); }));
 
   $('#addPhotoBtn').addEventListener('click', () => {
@@ -248,6 +304,7 @@ function toggleCustomSub() {
   $('#customSubWrap').classList.toggle('hidden', !show);
   $('#fCustomSub').required = show;
 }
+$('#fProgress').addEventListener('input', () => { $('#fProgressLabel').textContent = $('#fProgress').value + '%'; });
 $('#fCategory').addEventListener('change', toggleInGame);
 $('#fSubcategory').addEventListener('change', toggleCustomSub);
 $('#fCover').addEventListener('change', e => {
@@ -268,6 +325,7 @@ $('#projectForm').addEventListener('submit', e => {
   const data = {
     name: $('#fName').value.trim(), category: $('#fCategory').value, subcategory: subcategoryValue(),
     description: $('#fDesc').value.trim(), goal: $('#fGoal').value.trim(), status: $('#fStatus').value,
+    progress: parseInt($('#fProgress').value, 10) || 0,
     cover: pendingCover,
     inGame: isGame ? { game: $('#fGame').value.trim(), car: $('#fCar').value.trim(), build: $('#fBuild').value.trim(), design: $('#fDesign').value.trim(), tuneCode: $('#fTuneCode').value.trim(), designCode: $('#fDesignCode').value.trim() } : null
   };
@@ -283,6 +341,8 @@ function startEdit(p) {
   $('#cancelEditBtn').hidden = false;
   $('#fName').value = p.name; $('#fCategory').value = p.category; $('#fDesc').value = p.description;
   $('#fGoal').value = p.goal || ''; $('#fStatus').value = p.status;
+  $('#fProgress').value = typeof p.progress === 'number' ? p.progress : 0;
+  $('#fProgressLabel').textContent = $('#fProgress').value + '%';
   const known = ['JDM', 'Stance', 'Drift', 'Drag', 'Rally', 'Track / Time Attack', 'Restomod', 'Clássico', 'Off-road'];
   if (p.subcategory && !known.includes(p.subcategory)) { $('#fSubcategory').value = 'Outro'; $('#fCustomSub').value = p.subcategory; }
   else $('#fSubcategory').value = p.subcategory || '';
@@ -295,6 +355,7 @@ function resetForm() {
   $('#projectForm').reset(); $('#editId').value = ''; $('#formTitle').textContent = 'Criar projeto';
   $('#submitBtn').textContent = 'Criar projeto'; $('#cancelEditBtn').hidden = true;
   pendingCover = ''; $('#coverPreview').classList.add('hidden'); $('#coverPreview').innerHTML = '';
+  $('#fProgressLabel').textContent = '0%';
   toggleInGame(); toggleCustomSub();
 }
 $('#cancelEditBtn').addEventListener('click', resetForm);

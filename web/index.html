@@ -24,6 +24,9 @@
     <h1>Feed</h1>
     <p class="muted">Projetos em destaque. Os fixados ficam no topo.</p>
     <div id="feed" class="grid"></div>
+    <h2>Últimas atualizações</h2>
+    <p class="muted">As atualizações mais recentes do diário de todos os projetos. Toque para abrir o projeto.</p>
+    <div id="latestUpdates" class="updates"></div>
   </section>
 
   <!-- PROJETOS -->
@@ -59,6 +62,9 @@
       <label id="customSubWrap" class="hidden">Digite a subcategoria *<input id="fCustomSub" maxlength="60" placeholder="Ex.: Lowrider"></label>
       <label>Descrição *<textarea id="fDesc" required rows="3" placeholder="Conta a história do projeto..."></textarea></label>
       <label>Objetivo<input id="fGoal" maxlength="200" placeholder="Ex.: deixar o carro pronto para track day"></label>
+      <label>Progresso do projeto: <output id="fProgressLabel" for="fProgress">0%</output>
+        <input type="range" id="fProgress" min="0" max="100" step="5" value="0">
+      </label>
       <div class="row">
         <label>Status
           <select id="fStatus">
@@ -100,6 +106,14 @@
       <select id="filterStatus"><option value="">Todos os status</option><option>Em andamento</option><option>Pausado</option><option>Concluído</option></select>
       <label class="check"><input type="checkbox" id="filterFollowed"> Só os que eu sigo</label>
       <label class="check"><input type="checkbox" id="filterMilestones"> Só com marcos</label>
+      <label>Ordenar
+        <select id="sortBy">
+          <option value="recent">Mais recentes</option>
+          <option value="likes">Mais curtidos</option>
+          <option value="comments">Mais comentados</option>
+          <option value="updates">Mais atualizações</option>
+        </select>
+      </label>
     </div>
     <div id="exploreList" class="grid"></div>
   </section>

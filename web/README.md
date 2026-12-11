@@ -17,11 +17,12 @@ Não precisa instalar nada, nem rodar servidor, nem login.
 - **Projetos de exemplo (2):**
   - Nissan Silvia S15 real — JDM, Em andamento
   - Nissan Silvia S15 — tune de drift no Forza Horizon 6 — Drift, Em andamento, com 2 atualizações no diário
-- **Criar projeto:** nome, categoria, subcategoria em lista (JDM, Stance, Drift, Drag, Rally, Track / Time Attack, Restomod, Clássico, Off-road, Outro (digitar)), descrição, objetivo, status (Em andamento, Pausado, Concluído) e foto de capa
+- **Início:** feed + seção "Últimas atualizações" com as atualizações mais recentes do diário de todos os projetos (foto, data, selo de marco; toque abre o projeto)
+- **Criar projeto:** nome, categoria, subcategoria em lista (JDM, Stance, Drift, Drag, Rally, Track / Time Attack, Restomod, Clássico, Off-road, Outro (digitar)), descrição, objetivo, status (Em andamento, Pausado, Concluído), progresso de 0 a 100% (controle deslizante) e foto de capa
 - **Carros em jogos:** jogo, carro, build/tunagem, design/livery, código do tune e código do design (opcionais)
-- **Detalhe do projeto:** foto de capa, diário com marcos, galeria de fotos com legenda e exclusão, editar projeto, fixar no topo do feed
+- **Detalhe do projeto:** foto de capa, barra de progresso, diário com marcos (editar atualização depois de publicada: texto e marco, sem apagar e repostar), galeria de fotos com legenda, exclusão e "Usar como capa", editar projeto, fixar no topo do feed
 - **Comunidade:** curtir (com contador), seguir projeto, comentários (adicionar/excluir)
-- **Explorar:** busca + filtros por categoria, estilo, status, só os que eu sigo, só com marcos
+- **Explorar:** busca + filtros por categoria, estilo, status, só os que eu sigo, só com marcos + ordenação (Mais recentes, Mais curtidos, Mais comentados, Mais atualizações)
 - **Perfil:** estatísticas (projetos, concluídos, curtidas, comentários, seguindo, fotos) e "Projetos que você segue"
 
 ## Dados
