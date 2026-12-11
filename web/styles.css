@@ -71,4 +71,6 @@ input[type="range"]{accent-color:var(--accent)}
 .drop-error{color:#ff7b7b;font-size:.9rem;font-weight:700;margin:.4rem 0 0}
 .drop-overlay{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(14,15,19,.85);pointer-events:none}
 .drop-overlay>div{border:3px dashed var(--accent);border-radius:16px;padding:2rem 3rem;background:var(--surface);font-size:1.3rem;font-weight:800;text-align:center}
-@media (max-width:600px){.row{grid-template-columns:1fr}.tagline{display:none}}
+#authBox{margin-bottom:1rem}
+#authBox .row{grid-template-columns:1fr 1fr}
+@media (max-width:600px){.row{grid-template-columns:1fr}.tagline{display:none}#authBox .row{grid-template-columns:1fr}}

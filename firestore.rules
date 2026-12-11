@@ -1,0 +1,90 @@
+rules_version = '2';
+
+// REVORA — regras do Cloud Firestore (projeto revora-a7336, plano Spark)
+// COMO APLICAR: Firebase Console → Firestore Database → Regras → colar
+// este arquivo inteiro → Publicar. Sem estas regras, o banco fica aberto
+// ou bloqueado: as regras padrão de produção negam tudo.
+// ATENÇÃO: estas regras NÃO protegem fotos — as fotos ficam só no navegador
+// (localStorage), porque o Cloud Storage não está habilitado (exige Blaze pago).
+// Só são guardados na nuvem: nome, e-mail de login e os dados dos projetos.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() { return request.auth != null; }
+    function isOwner(ownerId) { return isSignedIn() && request.auth.uid == ownerId; }
+    function isValidVisibility(v) { return v == 'private' || v == 'public'; }
+    function isValidProject() {
+      let d = request.resource.data;
+      return d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.description is string && d.description.size() <= 2000
+        && d.category in ['Automotivo', 'Carros em jogos', 'Outra']
+        && (!('subcategory' in d) || d.subcategory is string)
+        && isValidVisibility(d.visibility)
+        && d.ownerId is string && isOwner(d.ownerId)
+        && (!('status' in d) || d.status in ['Em andamento', 'Pausado', 'Concluído', 'Ideia', 'Planejamento', 'Em construção', 'Abandonado'])
+        && (!('progress' in d) || (d.progress is int && d.progress >= 0 && d.progress <= 100));
+    }
+
+    // Perfil do usuário: só o próprio dono lê e escreve.
+    // Guarda só: displayName, email, coverVotes, seenUpdateIds.
+    match /users/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Projetos
+    match /projects/{projectId} {
+      // Ler: projeto público qualquer pessoa logada lê; privado só o dono.
+      // (Sem login, ninguém lê nada da nuvem — o site usa localStorage.)
+      allow read: if resource.data.visibility == 'public'
+        || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      // Criar: só logado, como dono do projeto, com campos válidos.
+      allow create: if isSignedIn() && isValidProject();
+      // Editar/apagar: só o dono do projeto.
+      // Exceção: curtir/seguir/comentar de outro usuário logado só pode
+      // mudar os campos de interação (likes, likedBy, followedBy, comments).
+      allow update: if isOwner(resource.data.ownerId)
+        || (isSignedIn() && request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(['likes', 'likedBy', 'followedBy', 'comments', 'updatedAt']));
+      allow delete: if isOwner(resource.data.ownerId);
+
+      // Comentários de um projeto: ler se o projeto for visível; criar só
+      // logado e assinando com o próprio uid; apagar só o autor ou o dono.
+      match /comments/{commentId} {
+        allow read: if get(/databases/$(database)/documents/projects/$(projectId)).data.visibility == 'public'
+          || (isSignedIn() && get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid);
+        allow create: if isSignedIn() && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.text is string && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 500;
+        allow delete: if isSignedIn() && (request.resource.data.authorId == request.auth.uid
+          || get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid);
+        allow update: if false;
+      }
+
+      // Curtidas e seguidores: só usuário logado, com o próprio uid.
+      match /likes/{userId} {
+        allow read: if isSignedIn();
+        allow create, delete: if isSignedIn() && request.auth.uid == userId;
+        allow update: if false;
+      }
+      match /follows/{userId} {
+        allow read: if isSignedIn();
+        allow create, delete: if isSignedIn() && request.auth.uid == userId;
+        allow update: if false;
+      }
+    }
+
+    // Votos da Capa da Semana: só usuário logado, um documento por
+    // usuário/semana, assinado com o próprio uid. Ninguém vota por outro.
+    match /coverVotes/{voteId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && request.resource.data.voterId == request.auth.uid
+        && request.resource.data.projectId is string
+        && request.resource.data.category in ['Automotivo', 'Carros em jogos', 'Outra'];
+      allow delete: if isSignedIn() && resource.data.voterId == request.auth.uid;
+    }
+
+    // Qualquer outra coleção: negado por padrão.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

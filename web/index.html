@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>REVORA — Onde projetos ganham vida</title>
 <link rel="stylesheet" href="styles.css">
+<!-- Firebase (Auth + Firestore, plano Spark grátis, sem Storage). Se o CDN não carregar, o site segue só com localStorage. -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 </head>
 <body>
 <header class="topbar">
@@ -76,6 +80,12 @@
             <option>Em andamento</option><option>Pausado</option><option>Concluído</option>
           </select>
         </label>
+        <label>Quem pode ver o projeto
+          <select id="fVisibility">
+            <option value="private" selected>🔒 Privado — só eu (padrão)</option>
+            <option value="public">🌐 Público — qualquer pessoa logada pode ver</option>
+          </select>
+        </label>
       </div>
       <div class="dropzone" id="coverDropzone">
         <label>Foto de capa — arraste a foto aqui ou clique para escolher<input type="file" id="fCover" accept="image/*"></label>
@@ -137,6 +147,10 @@
   <!-- PERFIL -->
   <section id="tab-profile" class="tab">
     <h1>Perfil</h1>
+    <div class="card form" id="authBox">
+      <h2>Login</h2>
+      <p class="muted">Carregando login...</p>
+    </div>
     <div class="card profile-card">
       <div class="avatar">G</div>
       <div><h2>Gabriel</h2><p class="muted">Curitiba, PR · Criador do REVORA</p></div>
@@ -157,7 +171,7 @@
 
 <div id="dropOverlay" class="drop-overlay hidden"><div>📷 Solte a foto aqui<span id="dropOverlayTarget"></span></div></div>
 
-<footer class="footer muted">REVORA · dados salvos só no seu navegador (localStorage) · sem login, sem Firebase — por enquanto.</footer>
+<footer class="footer muted">REVORA · Firebase (Auth + Firestore, plano grátis) quando logado; sem login, os dados ficam só neste navegador (localStorage). Fotos ficam só no navegador — sem Cloud Storage (exige plano pago).</footer>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,6 +1,172 @@
 // REVORA — web standalone (sem Flutter, sem backend)
 // Dados salvos em localStorage, chave revora_web_v1.
 const KEY = 'revora_web_v1';
+
+// ---- Firebase (Auth + Firestore, plano Spark grátis, sem Storage) ----
+// SDK compat via CDN (ver index.html). Se o CDN não carregar (offline),
+// o site continua funcionando só com localStorage.
+// A apiKey do Firebase Web NÃO é uma chave secreta: ela só identifica o
+// projeto no cliente; o acesso real é controlado pelas regras do Firestore
+// (firestore.rules) e pelo Authentication.
+const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyDkEMQpvZUa4Je9XODiHDz3isU-TJmFq8Q',
+  authDomain: 'revora-a7336.firebaseapp.com',
+  projectId: 'revora-a7336',
+  storageBucket: 'revora-a7336.firebasestorage.app',
+  messagingSenderId: '546350618793',
+  appId: '1:546350618793:web:fa9e066edbd65fbea471b8',
+  measurementId: 'G-F3HTF1CJ66'
+};
+let fb = null; // { auth, db } quando o Firebase está disponível
+let currentUser = null; // { uid, email, displayName } ou null
+let lastSyncAt = null;
+let cloudSyncTimer = null;
+let applyingCloudData = false;
+function firebaseAvailable() { return typeof firebase !== 'undefined' && firebase.apps && firebase.apps.length > 0; }
+function initFirebase() {
+  if (typeof firebase === 'undefined') { setSyncStatus('Firebase indisponível (sem internet) — funcionando só localmente.'); return; }
+  try {
+    if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+    fb = { auth: firebase.auth(), db: firebase.firestore() };
+    fb.db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
+    fb.auth.onAuthStateChanged(async (user) => {
+      currentUser = user ? { uid: user.uid, email: user.email || '', displayName: user.displayName || (user.email || '').split('@')[0] || 'Usuário' } : null;
+      renderAuth();
+      if (currentUser) { setSyncStatus('Logado como ' + currentUser.email + ' — sincronizando...'); await syncFromCloud(); }
+      else setSyncStatus('Não logado — dados só neste navegador.');
+      renderAll();
+    });
+  } catch (e) { setSyncStatus('Firebase não iniciou: ' + e.message); }
+}
+function setSyncStatus(msg) { const el = $('#syncStatus'); if (el) el.textContent = msg; const el2 = $('#lastSync'); if (el2) el2.textContent = lastSyncAt ? ('Última sincronização: ' + new Date(lastSyncAt).toLocaleString('pt-BR')) : ''; }
+function displayName() { return currentUser ? currentUser.displayName : 'Gabriel'; }
+// Só o que vai para a nuvem: sem fotos locais (data URL). Só URLs http(s)
+// (ex.: capa de exemplo do Unsplash) são enviadas; foto local fica no navegador.
+function stripLocalPhotos(p) {
+  const isHttp = v => typeof v === 'string' && /^https?:\/\//.test(v);
+  const copy = JSON.parse(JSON.stringify(p));
+  if (!isHttp(copy.cover)) copy.cover = '';
+  copy.gallery = (copy.gallery || []).filter(ph => isHttp(ph.src));
+  (copy.diary || []).forEach(d => { if (!isHttp(d.photo)) d.photo = ''; });
+  return copy;
+}
+function cloudProjectData(p) {
+  const c = stripLocalPhotos(p);
+  c.ownerId = currentUser ? currentUser.uid : (p.ownerId || 'local');
+  c.visibility = c.visibility === 'public' ? 'public' : 'private';
+  c.updatedAt = new Date().toISOString();
+  return c;
+}
+async function syncToCloud() {
+  if (!fb || !currentUser) return false;
+  try {
+    const batch = fb.db.batch();
+    const userRef = fb.db.collection('users').doc(currentUser.uid);
+    batch.set(userRef, { displayName: currentUser.displayName, email: currentUser.email, updatedAt: new Date().toISOString(), coverVotes: state.coverVotes || freshCoverVotes(), seenUpdateIds: state.seenUpdateIds || [] }, { merge: true });
+    projects().forEach(p => {
+      if (p.ownerId && p.ownerId !== 'local' && p.ownerId !== currentUser.uid) return; // não reenvia projeto de outro usuário
+      batch.set(fb.db.collection('projects').doc(p.id), cloudProjectData(p), { merge: true });
+    });
+    await batch.commit();
+    lastSyncAt = Date.now();
+    setSyncStatus('Sincronizado com a nuvem às ' + new Date(lastSyncAt).toLocaleTimeString('pt-BR') + '.');
+    return true;
+  } catch (e) { setSyncStatus('Falha ao sincronizar: ' + e.message); return false; }
+}
+function scheduleCloudSync() {
+  if (!fb || !currentUser) return;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(() => { syncToCloud(); }, 2000);
+}
+async function syncFromCloud() {
+  if (!fb || !currentUser) return false;
+  try {
+    const ownSnap = await fb.db.collection('projects').where('ownerId', '==', currentUser.uid).get();
+    const pubSnap = await fb.db.collection('projects').where('visibility', '==', 'public').limit(50).get();
+    // Votos da capa e avisos lidos do usuário (doc users/{uid})
+    try {
+      const userDoc = await fb.db.collection('users').doc(currentUser.uid).get();
+      if (userDoc.exists) {
+        const ud = userDoc.data();
+        if (ud.coverVotes && ud.coverVotes.week === weekKey()) state.coverVotes = ud.coverVotes;
+        if (Array.isArray(ud.seenUpdateIds)) state.seenUpdateIds = ud.seenUpdateIds;
+      }
+    } catch (e) { /* votos/avisos ficam só locais */ }
+    const byIdMap = new Map(projects().map(p => [p.id, p]));
+    const seen = new Set();
+    [...ownSnap.docs, ...pubSnap.docs].forEach(doc => {
+      const d = doc.data(); if (!d || seen.has(doc.id)) return; seen.add(doc.id);
+      const local = byIdMap.get(doc.id);
+      const cloudNewer = !local || (d.updatedAt && local.updatedAt && d.updatedAt > local.updatedAt) || (!local.updatedAt && d.updatedAt);
+      if (!local || cloudNewer) {
+        // fotos locais nunca são apagadas pela nuvem: preserva capa/galeria/diário locais
+        const merged = Object.assign({}, d, { id: doc.id });
+        if (local) {
+          if (local.cover && local.cover.indexOf('data:') === 0) merged.cover = local.cover;
+          if ((local.gallery || []).length) merged.gallery = local.gallery;
+          (merged.diary || []).forEach(cd => { const ld = (local.diary || []).find(x => x.id === cd.id); if (ld && ld.photo && ld.photo.indexOf('data:') === 0) cd.photo = ld.photo; });
+        }
+        byIdMap.set(doc.id, merged);
+      }
+    });
+    // projetos locais que ainda não estão na nuvem sobem na próxima sincronização
+    applyingCloudData = true;
+    state.projects = Array.from(byIdMap.values());
+    if (!state.projects.length) state.projects = seed();
+    save(state);
+    applyingCloudData = false;
+    await syncToCloud();
+    return true;
+  } catch (e) { setSyncStatus('Falha ao baixar da nuvem: ' + e.message); return false; }
+}
+async function authEmail(mode) {
+  if (!fb) return alert('Firebase indisponível (sem internet). Tente de novo online.');
+  const email = ($('#authEmail').value || '').trim();
+  const pass = $('#authPass').value || '';
+  if (!email || pass.length < 6) return alert('Digite um e-mail válido e uma senha com pelo menos 6 caracteres.');
+  try {
+    if (mode === 'signup') await fb.auth.createUserWithEmailAndPassword(email, pass);
+    else await fb.auth.signInWithEmailAndPassword(email, pass);
+  } catch (e) { alert('Login: ' + (e.message || e)); }
+}
+async function authGoogle() {
+  if (!fb) return alert('Firebase indisponível (sem internet). Tente de novo online.');
+  try { await fb.auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()); }
+  catch (e) { alert('Login com Google: ' + (e.message || e) + ' — no arquivo aberto direto (file://) o Google pode bloquear; use o site hospedado ou localhost.'); }
+}
+async function authLogout() { if (fb) await fb.auth.signOut(); }
+function renderAuth() {
+  const box = $('#authBox'); if (!box) return;
+  if (currentUser) {
+    box.innerHTML = `<p><b>Logado como:</b> ${esc(currentUser.displayName)} (${esc(currentUser.email)})</p>
+      <p class="muted">Seus projetos são salvos na nuvem (Firestore) e neste navegador.</p>
+      <p id="syncStatus" class="muted"></p><p id="lastSync" class="muted"></p>
+      <div class="row"><button class="btn primary" id="syncNowBtn" type="button">Sincronizar agora</button>
+      <button class="btn" id="logoutBtn" type="button">Sair</button></div>`;
+    $('#syncNowBtn').addEventListener('click', async () => { setSyncStatus('Sincronizando...'); await syncFromCloud(); renderAll(); });
+    $('#logoutBtn').addEventListener('click', authLogout);
+  } else {
+    box.innerHTML = `<p class="muted">Sem login, tudo fica só neste navegador. Com login (grátis, sem pagamento), seus projetos vão para a nuvem.</p>
+      <label>E-mail<input type="email" id="authEmail" placeholder="voce@exemplo.com"></label>
+      <label>Senha<input type="password" id="authPass" placeholder="mínimo 6 caracteres"></label>
+      <p id="syncStatus" class="muted"></p><p id="lastSync" class="muted"></p>
+      <div class="row"><button class="btn primary" id="loginBtn" type="button">Entrar</button>
+      <button class="btn" id="signupBtn" type="button">Criar conta</button></div>
+      <button class="btn" id="googleBtn" type="button" style="margin-top:.6rem">Entrar com Google</button>`;
+    $('#loginBtn').addEventListener('click', () => authEmail('login'));
+    $('#signupBtn').addEventListener('click', () => authEmail('signup'));
+    $('#googleBtn').addEventListener('click', authGoogle);
+  }
+  setSyncStatus(currentUser ? 'Logado como ' + currentUser.email + '.' : 'Não logado — dados só neste navegador.');
+}
+// Visibilidade: projeto privado por padrão; público só se o dono escolher.
+function isVisibleToMe(p) {
+  if (!p.visibility || p.visibility === 'public') return true;
+  if (!p.ownerId || p.ownerId === 'local') return true; // projeto local, meu
+  return !!currentUser && p.ownerId === currentUser.uid;
+}
+function isMine(p) { return !p.ownerId || p.ownerId === 'local' || (!!currentUser && p.ownerId === currentUser.uid); }
+function visibilityBadge(p) { return p.visibility === 'public' ? '<span class="chip">🌐 Público</span>' : '<span class="chip grey">🔒 Privado</span>'; }
 const $ = (s, el) => (el || document).querySelector(s);
 const $$ = (s, el) => Array.from((el || document).querySelectorAll(s));
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -14,7 +180,7 @@ function seed() {
       category: 'Automotivo', subcategory: 'JDM', status: 'Em andamento', progress: 45,
       description: 'Restauração de um Silvia S15 com pegada stance: suspensão, rodas e detalhes originais preservados, com o diário de cada etapa do projeto.',
       goal: 'Deixar o S15 pronto para encontros e fotos, com a stance certa.',
-      cover: 'https://images.unsplash.com/photo-1502877338535-766e1452684a?w=1200&q=80&auto=format&fit=crop', pinned: true, liked: false, likes: 12, followed: true,
+      cover: 'https://images.unsplash.com/photo-1502877338535-766e1452684a?w=1200&q=80&auto=format&fit=crop', visibility: 'public', ownerId: 'local', pinned: true, liked: false, likes: 12, followed: true,
       inGame: null, gallery: [],
       comments: [{ id: uid(), author: 'Gabriel', text: 'Projeto que começou tudo no REVORA.', date: '2026-12-10' }],
       diary: [
@@ -28,7 +194,7 @@ function seed() {
       category: 'Carros em jogos', subcategory: 'Drift', status: 'Em andamento', progress: 60,
       description: 'Projeto de carro tunado dentro do Forza Horizon 6: build de drift, ajustes finos de tune e um design novo a cada temporada.',
       goal: 'Um tune de drift estável, que segure o ângulo sem perder velocidade.',
-      cover: 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=1200&q=80&auto=format&fit=crop', pinned: false, liked: false, likes: 23, followed: false,
+      cover: 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=1200&q=80&auto=format&fit=crop', visibility: 'public', ownerId: 'local', pinned: false, liked: false, likes: 23, followed: false,
       inGame: { game: 'Forza Horizon 6', car: 'Nissan Silvia S15 1999', build: 'Turbo, suspensão mais firme, diferencial travado e pneus de drift. Ajuste fino de cambagem e pressão dos pneus.', design: 'Livery preta e laranja, rodas bronze.', tuneCode: '', designCode: '' },
       gallery: [],
       comments: [],
@@ -60,7 +226,7 @@ function load() {
       const d = JSON.parse(raw);
       if (Array.isArray(d.projects) && d.projects.length > 0) {
         // migração: projetos salvos antes do progresso ganham progress 0
-        d.projects.forEach(p => { if (typeof p.progress !== 'number') p.progress = 0; });
+        d.projects.forEach(p => { if (typeof p.progress !== 'number') p.progress = 0; if (p.visibility !== 'public' && p.visibility !== 'private') p.visibility = 'private'; if (!p.ownerId) p.ownerId = 'local'; });
         // migração: votos da capa da semana (um por categoria, por semana)
         if (!d.coverVotes || typeof d.coverVotes !== 'object') d.coverVotes = freshCoverVotes();
         if (d.coverVotes.week !== weekKey()) d.coverVotes = freshCoverVotes();
@@ -76,7 +242,7 @@ function load() {
   const d = { projects: seed(), coverVotes: freshCoverVotes(), seenUpdateIds: [] };
   save(d); return d;
 }
-function save(d) { state = d; try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { alert('Não consegui salvar (localStorage cheio ou bloqueado).'); } }
+function save(d) { state = d; try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { alert('Não consegui salvar (localStorage cheio ou bloqueado).'); } if (!applyingCloudData) scheduleCloudSync(); }
 const projects = () => state.projects;
 const byId = id => projects().find(p => p.id === id);
 
@@ -104,7 +270,7 @@ function coverWinnerFor(category) {
 // foi marcado como visto. Abrir a aba Avisos marca todas as atuais como lidas.
 function followedDiaryUpdates() {
   const updates = [];
-  projects().filter(p => p.followed).forEach(p => p.diary.forEach(d => updates.push({ p, d })));
+  projects().filter(p => p.followed && isVisibleToMe(p)).forEach(p => p.diary.forEach(d => updates.push({ p, d })));
   updates.sort((a, b) => (b.d.date < a.d.date ? -1 : b.d.date > a.d.date ? 1 : 0));
   return updates;
 }
@@ -163,7 +329,7 @@ function cardHtml(p) {
     ${coverHtml(p)}
     <div class="body">
       <h3>${esc(p.name)} ${p.pinned ? '<span class="chip gold">📌 Fixado</span>' : ''} ${isCoverOfWeek(p) ? '<span class="chip gold">📰 Capa da semana</span>' : ''}</h3>
-      <div><span class="chip">${esc(p.category)}</span>${p.subcategory ? `<span class="chip">${esc(p.subcategory)}</span>` : ''}<span class="chip grey">${esc(p.status)}</span></div>
+      <div><span class="chip">${esc(p.category)}</span>${p.subcategory ? `<span class="chip">${esc(p.subcategory)}</span>` : ''}<span class="chip grey">${esc(p.status)}</span>${visibilityBadge(p)}</div>
       <p class="muted">${esc(p.description)}</p>
       ${progressHtml(p)}
       <p>❤️ ${p.likes} · 💬 ${p.comments.length} · ${p.followed ? '✅ Seguindo' : 'Seguir'}</p>
@@ -209,7 +375,7 @@ function renderNotices() {
   updateNoticesBadge();
 }
 function renderFeed() {
-  const list = [...projects()].sort((a, b) => (b.pinned - a.pinned) || (b.createdAt < a.createdAt ? -1 : 1));
+  const list = [...projects()].filter(isVisibleToMe).sort((a, b) => (b.pinned - a.pinned) || (b.createdAt < a.createdAt ? -1 : 1));
   $('#feed').innerHTML = list.map(cardHtml).join('') || '<p class="muted">Nenhum projeto ainda. Crie o primeiro na aba Criar.</p>';
   bindCards($('#feed'));
   renderCoverOfWeek();
@@ -217,7 +383,7 @@ function renderFeed() {
 }
 function renderLatestUpdates() {
   const updates = [];
-  projects().forEach(p => p.diary.forEach(d => updates.push({ p, d })));
+  projects().filter(isVisibleToMe).forEach(p => p.diary.forEach(d => updates.push({ p, d })));
   updates.sort((a, b) => (b.d.date < a.d.date ? -1 : b.d.date > a.d.date ? 1 : 0));
   const top = updates.slice(0, 8);
   $('#latestUpdates').innerHTML = top.map(({ p, d }) => `<div class="update-item" data-id="${p.id}" tabindex="0">
@@ -233,7 +399,7 @@ function renderLatestUpdates() {
   });
 }
 function renderProjects() {
-  const list = [...projects()].sort((a, b) => b.createdAt < a.createdAt ? -1 : 1);
+  const list = [...projects()].filter(isVisibleToMe).sort((a, b) => b.createdAt < a.createdAt ? -1 : 1);
   $('#projectList').innerHTML = list.map(cardHtml).join('');
   bindCards($('#projectList'));
 }
@@ -243,7 +409,7 @@ function renderExplore() {
   const q = ($('#q').value || '').toLowerCase();
   const cat = $('#filterCategory').value, sub = $('#filterSub').value, st = $('#filterStatus').value;
   const foll = $('#filterFollowed').checked, miles = $('#filterMilestones').checked;
-  const list = projects().filter(p => {
+  const list = projects().filter(p => isVisibleToMe(p)).filter(p => {
     if (cat && p.category !== cat) return false;
     if (sub && p.subcategory !== sub) return false;
     if (st && p.status !== st) return false;
@@ -267,6 +433,7 @@ function renderExplore() {
 
 // ---- perfil ----
 function renderProfile() {
+  renderAuth();
   const all = projects();
   const likes = all.reduce((s, p) => s + p.likes, 0);
   const comments = all.reduce((s, p) => s + p.comments.length, 0);
@@ -279,7 +446,7 @@ function renderProfile() {
   const foll = all.filter(p => p.followed);
   $('#followedList').innerHTML = foll.map(cardHtml).join('') || '<p class="muted">Você ainda não segue nenhum projeto.</p>';
   bindCards($('#followedList'));
-  $('#myProjects').innerHTML = all.map(cardHtml).join('');
+  $('#myProjects').innerHTML = all.filter(isMine).map(cardHtml).join('') || '<p class="muted">Você ainda não criou nenhum projeto.</p>';
   bindCards($('#myProjects'));
 }
 
@@ -345,7 +512,7 @@ function renderDetail() {
     <h2>Comentários (${p.comments.length})</h2>
     <div id="comments">${p.comments.map(c => `<div class="comment"><b>${esc(c.author)}</b> <span class="muted">${esc(c.date)}</span><br>${esc(c.text)} <button class="btn small" data-del-comment="${c.id}">Excluir</button></div>`).join('') || '<p class="muted">Sem comentários ainda.</p>'}</div>
     <div class="card form" style="margin-top:.7rem">
-      <label>Comentar como Gabriel<textarea id="commentText" rows="2" placeholder="Escreva um comentário..."></textarea></label>
+      <label>Comentar<textarea id="commentText" rows="2" placeholder="Escreva um comentário..."></textarea></label>
       <button class="btn primary" id="addCommentBtn">Comentar</button>
     </div>`;
 
@@ -403,7 +570,7 @@ function renderDetail() {
   });
   $('#addCommentBtn').addEventListener('click', () => {
     const text = $('#commentText').value.trim(); if (!text) return;
-    p.comments.push({ id: uid(), author: 'Gabriel', text, date: today() }); refresh();
+    p.comments.push({ id: uid(), author: displayName(), text, date: today() }); refresh();
   });
 }
 function readFile(file, cb) {
@@ -539,7 +706,7 @@ $('#projectForm').addEventListener('submit', e => {
     name: $('#fName').value.trim(), category: $('#fCategory').value, subcategory: subcategoryValue(),
     description: $('#fDesc').value.trim(), goal: $('#fGoal').value.trim(), status: $('#fStatus').value,
     progress: parseInt($('#fProgress').value, 10) || 0,
-    cover: pendingCover,
+    cover: pendingCover, visibility: $('#fVisibility').value === 'public' ? 'public' : 'private', ownerId: currentUser ? currentUser.uid : (editId && byId(editId) ? byId(editId).ownerId || 'local' : 'local'),
     inGame: isGame ? { game: $('#fGame').value.trim(), car: $('#fCar').value.trim(), build: $('#fBuild').value.trim(), design: $('#fDesign').value.trim(), tuneCode: $('#fTuneCode').value.trim(), designCode: $('#fDesignCode').value.trim() } : null
   };
   if (editId) {
@@ -555,6 +722,7 @@ function startEdit(p) {
   $('#fName').value = p.name; $('#fCategory').value = p.category; $('#fDesc').value = p.description;
   $('#fGoal').value = p.goal || ''; $('#fStatus').value = p.status;
   $('#fProgress').value = typeof p.progress === 'number' ? p.progress : 0;
+  const vis = $('#fVisibility'); if (vis) vis.value = p.visibility === 'public' ? 'public' : 'private';
   $('#fProgressLabel').textContent = $('#fProgress').value + '%';
   const known = ['JDM', 'Stance', 'Drift', 'Drag', 'Rally', 'Track / Time Attack', 'Restomod', 'Clássico', 'Off-road'];
   if (p.subcategory && !known.includes(p.subcategory)) { $('#fSubcategory').value = 'Outro'; $('#fCustomSub').value = p.subcategory; }
@@ -579,4 +747,4 @@ function renderAll() {
   updateNoticesBadge();
   if (detailId) renderDetail();
 }
-toggleInGame(); toggleCustomSub(); renderAll();
+toggleInGame(); toggleCustomSub(); initFirebase(); renderAuth(); renderAll();
