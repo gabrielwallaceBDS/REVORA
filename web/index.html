@@ -33,6 +33,9 @@
     <h2>Revista — Capa da semana</h2>
     <p class="muted">Os projetos votados como capa desta semana, um por categoria. Para votar, abra a página de um projeto e toque em "Votar capa da semana".</p>
     <div id="coverOfWeek" class="grid"></div>
+    <h2>Histórico de capas</h2>
+    <p class="muted">As capas das semanas anteriores, uma por categoria. Quando a semana vira, a capa da semana que passou entra aqui.</p>
+    <div id="coverHistory" class="updates"></div>
     <h2>Últimas atualizações</h2>
     <p class="muted">As atualizações mais recentes do diário de todos os projetos. Toque para abrir o projeto.</p>
     <div id="latestUpdates" class="updates"></div>
@@ -125,6 +128,8 @@
       <select id="filterStatus"><option value="">Todos os status</option><option>Em andamento</option><option>Pausado</option><option>Concluído</option></select>
       <label class="check"><input type="checkbox" id="filterFollowed"> Só os que eu sigo</label>
       <label class="check"><input type="checkbox" id="filterMilestones"> Só com marcos</label>
+      <label class="check"><input type="checkbox" id="filterSaved"> Só os salvos</label>
+      <label class="check"><input type="checkbox" id="filterFollowedCats"> Só categorias que eu sigo</label>
       <label>Ordenar
         <select id="sortBy">
           <option value="recent">Mais recentes</option>
@@ -151,11 +156,35 @@
       <h2>Login</h2>
       <p class="muted">Carregando login...</p>
     </div>
-    <div class="card profile-card">
-      <div class="avatar">G</div>
-      <div><h2>Gabriel</h2><p class="muted">Curitiba, PR · Criador do REVORA</p></div>
+    <div id="profileView"></div>
+    <div class="card form hidden" id="profileFormCard">
+      <h2>Editar perfil</h2>
+      <form id="profileForm">
+        <label>Nome *<input id="pfName" maxlength="80" placeholder="Ex.: Gabriel"></label>
+        <label>Cidade<input id="pfCity" maxlength="80" placeholder="Ex.: Curitiba, PR"></label>
+        <label>Bio<textarea id="pfBio" rows="3" maxlength="300" placeholder="Conta um pouco sobre você..."></textarea></label>
+        <label>Interesses<input id="pfInterests" maxlength="200" placeholder="Ex.: JDM, drift, Forza Horizon"></label>
+        <div class="dropzone" id="profilePhotoDropzone">
+          <label>Foto de perfil — arraste a foto aqui ou clique para escolher<input type="file" id="pfPhoto" accept="image/*"></label>
+          <p class="drop-hint">Você pode arrastar uma foto do seu computador para cá, ou clicar para escolher.</p>
+          <p class="drop-error hidden" id="profilePhotoDropError"></p>
+        </div>
+        <div id="profilePhotoPreview" class="cover-preview hidden"></div>
+        <div class="row">
+          <button type="submit" class="btn primary">Salvar perfil</button>
+          <button type="button" class="btn" id="cancelProfileBtn">Cancelar</button>
+        </div>
+      </form>
     </div>
     <div id="stats" class="stats"></div>
+    <h2>Categorias que você segue</h2>
+    <p class="muted">Toque numa categoria para seguir ou deixar de seguir. No Explorar, o filtro "Só categorias que eu sigo" mostra só os projetos dessas categorias.</p>
+    <div id="categoryFollow" class="category-chips"></div>
+    <h2>Conquistas</h2>
+    <p class="muted">Conquistas ganhas com a sua atividade no REVORA.</p>
+    <div id="achievements" class="achievements"></div>
+    <h2>Projetos salvos</h2>
+    <div id="savedList" class="grid"></div>
     <h2>Projetos que você segue</h2>
     <div id="followedList" class="grid"></div>
     <h2>Meus projetos</h2>

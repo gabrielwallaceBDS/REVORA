@@ -43,7 +43,17 @@ legend{color:var(--accent);font-weight:700;padding:0 .4rem}
 .stat{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:.8rem;text-align:center}
 .stat b{display:block;font-size:1.4rem;color:var(--accent)}
 .profile-card{display:flex;gap:1rem;align-items:center}
-.avatar{width:64px;height:64px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:1.8rem;font-weight:900;color:#fff}
+.profile-card .btn{margin-left:auto;flex-shrink:0}
+.avatar{width:64px;height:64px;border-radius:50%;background:var(--accent);display:flex;align-items:center;justify-content:center;font-size:1.8rem;font-weight:900;color:#fff;flex-shrink:0}
+.avatar-photo{padding:0;overflow:hidden}
+.avatar-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.category-chips{display:flex;gap:.5rem;flex-wrap:wrap}
+.achievements{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:.7rem}
+.achievement{display:flex;gap:.7rem;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:.8rem;align-items:flex-start}
+.achievement.earned{border-color:var(--gold)}
+.achievement.locked{opacity:.55}
+.ach-icon{font-size:1.4rem;line-height:1.2}
+.achievement p{margin:.2rem 0 0}
 .diary{border-left:3px solid var(--border);margin:1rem 0;padding-left:1rem}
 .diary-entry{margin:.8rem 0}
 .diary-entry.milestone{border:1px solid var(--gold);border-radius:10px;padding:.7rem;background:rgba(245,179,1,.07)}

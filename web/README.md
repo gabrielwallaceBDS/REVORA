@@ -44,15 +44,21 @@ Sem login, funciona só com localStorage. Com login (aba Perfil), sincroniza com
 - **Detalhe do projeto:** foto de capa, barra de progresso, diário com marcos (editar atualização depois de publicada: texto e marco, sem apagar e repostar), galeria de fotos com legenda, exclusão e "Usar como capa", editar projeto, fixar no topo do feed
 - **Arrastar e soltar fotos:** dá para arrastar uma foto do computador direto para a foto de capa, para a galeria ou para a foto do diário — o campo fica com contorno tracejado laranja enquanto arrasta, e soltar a foto em qualquer outro lugar da página mostra um aviso "Solte a foto aqui" e manda a foto para o campo de foto ativo (capa na aba Criar, galeria na página do projeto). Arquivos que não são imagem são recusados com uma mensagem no campo. Clicar para escolher a foto continua funcionando do mesmo jeito; o navegador nunca abre a foto solta.
 - **Comunidade:** curtir (com contador), seguir projeto, comentários (adicionar/excluir)
-- **Explorar:** busca + filtros por categoria, estilo, status, só os que eu sigo, só com marcos + ordenação (Mais recentes, Mais curtidos, Mais comentados, Mais atualizações)
-- **Perfil:** estatísticas (projetos, concluídos, curtidas, comentários, seguindo, fotos) e "Projetos que você segue"
+- **Explorar:** busca + filtros por categoria, estilo, status, só os que eu sigo, só com marcos, só os salvos e só categorias que eu sigo + ordenação (Mais recentes, Mais curtidos, Mais comentados, Mais atualizações)
+- **Salvar projetos:** na página de cada projeto, o botão "Salvar"/"Salvo"; o projeto salvo ganha o selo "🔖 Salvo" nos cards, aparece na seção "Projetos salvos" do Perfil e pode ser filtrado no Explorar ("Só os salvos"). Com login, os salvos sincronizam com a nuvem (documento do usuário).
+- **Seguir categorias:** no Perfil, toque numa categoria (Automotivo, Carros em jogos ou Outra) para seguir ou deixar de seguir; no Explorar, o filtro "Só categorias que eu sigo" mostra só os projetos das categorias seguidas. Com login, as categorias seguidas sincronizam com a nuvem.
+- **Perfil completo:** botão "Editar perfil" — nome, cidade, bio, interesses e foto de perfil (clique para escolher ou arrastar e soltar, igual às outras fotos). Com login, o perfil sincroniza com a nuvem (a foto local fica só no navegador, igual às outras fotos).
+- **Conquistas:** no Perfil, 6 conquistas ganhas só com atividade real — primeiro projeto criado, primeira atualização no diário, primeira foto adicionada, primeiro projeto seguido, capa da semana (um projeto seu como capa) e projeto concluído. Cada uma aparece como ganha (🏆) ou bloqueada (🔒).
+- **Revista — Histórico de capas:** no Início, abaixo da Capa da semana, a lista das capas das semanas anteriores, uma por categoria, com a semana e o projeto. Quando a semana vira (segunda-feira), a capa da semana que passou entra no histórico; nada é inventado — só entram capas que realmente venceram a votação.
 
 ## Dados
 
 Sem login: tudo fica salvo no navegador, em `localStorage` (chave `revora_web_v1`).
 Com login: projetos, diário, comentários, curtidas, seguidos e votos da capa sincronizam com o
 Cloud Firestore (projeto `revora-a7336`, coleções `projects` e `users/{uid}`), e voltam para o
-navegador ao logar em outro aparelho. As fotos são guardadas como data URL no localStorage, então
+navegador ao logar em outro aparelho. Também sincronizam no documento do usuário (`users/{uid}`):
+projetos salvos, categorias seguidas, perfil (nome, cidade, bio, interesses), histórico de capas e
+conquistas. As fotos são guardadas como data URL no localStorage, então
 fotos muito grandes podem lotar o limite do navegador; prefira fotos menores. Fotos locais não vão
 para a nuvem — só as com URL http(s) são sincronizadas.
 Só são guardados na nuvem: nome, e-mail de login e os dados dos projetos. Nada de senha (ela fica

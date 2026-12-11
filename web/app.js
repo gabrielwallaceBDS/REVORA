@@ -42,7 +42,7 @@ function initFirebase() {
   } catch (e) { setSyncStatus('Firebase não iniciou: ' + e.message); }
 }
 function setSyncStatus(msg) { const el = $('#syncStatus'); if (el) el.textContent = msg; const el2 = $('#lastSync'); if (el2) el2.textContent = lastSyncAt ? ('Última sincronização: ' + new Date(lastSyncAt).toLocaleString('pt-BR')) : ''; }
-function displayName() { return currentUser ? currentUser.displayName : 'Gabriel'; }
+function displayName() { return currentUser ? currentUser.displayName : ((state && state.profile && state.profile.name) || 'Gabriel'); }
 // Só o que vai para a nuvem: sem fotos locais (data URL). Só URLs http(s)
 // (ex.: capa de exemplo do Unsplash) são enviadas; foto local fica no navegador.
 function stripLocalPhotos(p) {
@@ -60,12 +60,20 @@ function cloudProjectData(p) {
   c.updatedAt = new Date().toISOString();
   return c;
 }
+// Perfil que vai para a nuvem: sem a foto local (data URL), igual às outras
+// fotos — só vai uma foto com URL http(s), se houver.
+function cloudProfile() {
+  const prof = state.profile || freshProfile();
+  const copy = { name: prof.name || '', city: prof.city || '', bio: prof.bio || '', interests: prof.interests || '' };
+  if (typeof prof.photo === 'string' && /^https?:\/\//.test(prof.photo)) copy.photo = prof.photo;
+  return copy;
+}
 async function syncToCloud() {
   if (!fb || !currentUser) return false;
   try {
     const batch = fb.db.batch();
     const userRef = fb.db.collection('users').doc(currentUser.uid);
-    batch.set(userRef, { displayName: currentUser.displayName, email: currentUser.email, updatedAt: new Date().toISOString(), coverVotes: state.coverVotes || freshCoverVotes(), seenUpdateIds: state.seenUpdateIds || [] }, { merge: true });
+    batch.set(userRef, { displayName: currentUser.displayName, email: currentUser.email, updatedAt: new Date().toISOString(), coverVotes: state.coverVotes || freshCoverVotes(), seenUpdateIds: state.seenUpdateIds || [], saved: state.saved || [], followedCategories: state.followedCategories || [], profile: cloudProfile(), coverHistory: state.coverHistory || [], achievements: state.achievements || {} }, { merge: true });
     projects().forEach(p => {
       if (p.ownerId && p.ownerId !== 'local' && p.ownerId !== currentUser.uid) return; // não reenvia projeto de outro usuário
       batch.set(fb.db.collection('projects').doc(p.id), cloudProjectData(p), { merge: true });
@@ -86,13 +94,24 @@ async function syncFromCloud() {
   try {
     const ownSnap = await fb.db.collection('projects').where('ownerId', '==', currentUser.uid).get();
     const pubSnap = await fb.db.collection('projects').where('visibility', '==', 'public').limit(50).get();
-    // Votos da capa e avisos lidos do usuário (doc users/{uid})
+    // Votos da capa, avisos lidos, salvos, categorias seguidas, perfil,
+    // histórico de capas e conquistas do usuário (doc users/{uid})
     try {
       const userDoc = await fb.db.collection('users').doc(currentUser.uid).get();
       if (userDoc.exists) {
         const ud = userDoc.data();
         if (ud.coverVotes && ud.coverVotes.week === weekKey()) state.coverVotes = ud.coverVotes;
         if (Array.isArray(ud.seenUpdateIds)) state.seenUpdateIds = ud.seenUpdateIds;
+        if (Array.isArray(ud.saved)) state.saved = ud.saved;
+        if (Array.isArray(ud.followedCategories)) state.followedCategories = ud.followedCategories;
+        if (Array.isArray(ud.coverHistory)) state.coverHistory = ud.coverHistory;
+        if (ud.achievements && typeof ud.achievements === 'object') state.achievements = Object.assign({}, state.achievements || {}, ud.achievements);
+        if (ud.profile && typeof ud.profile === 'object') {
+          const localPhoto = state.profile && state.profile.photo;
+          state.profile = Object.assign({}, freshProfile(), state.profile || {}, ud.profile);
+          // foto de perfil local nunca é apagada pela nuvem (a nuvem não guarda data URL)
+          if (localPhoto && localPhoto.indexOf('data:') === 0) state.profile.photo = localPhoto;
+        }
       }
     } catch (e) { /* votos/avisos ficam só locais */ }
     const byIdMap = new Map(projects().map(p => [p.id, p]));
@@ -221,6 +240,10 @@ function weekKey(date) {
   return d.toISOString().slice(0, 10);
 }
 function freshCoverVotes() { return { week: weekKey(), votes: {} }; }
+function freshProfile() { return { name: 'Gabriel', city: 'Curitiba, PR', bio: 'Criador do REVORA', interests: '', photo: '' }; }
+function freshState() {
+  return { projects: seed(), coverVotes: freshCoverVotes(), seenUpdateIds: [], saved: [], followedCategories: [], profile: freshProfile(), coverHistory: [], achievements: {} };
+}
 
 let state = null;
 state = load();
@@ -232,19 +255,36 @@ function load() {
       if (Array.isArray(d.projects) && d.projects.length > 0) {
         // migração: projetos salvos antes do progresso ganham progress 0
         d.projects.forEach(p => { if (typeof p.progress !== 'number') p.progress = 0; if (p.visibility !== 'public' && p.visibility !== 'private') p.visibility = 'private'; if (!p.ownerId) p.ownerId = 'local'; });
-        // migração: votos da capa da semana (um por categoria, por semana)
+        // migração: votos da capa da semana (um por categoria, por semana).
+        // Se a semana virou, os votos antigos NÃO são apagados aqui: é o
+        // closeCoverWeekIfNeeded() (na inicialização) que registra os
+        // vencedores no histórico de capas e só depois zera os votos.
         if (!d.coverVotes || typeof d.coverVotes !== 'object') d.coverVotes = freshCoverVotes();
-        if (d.coverVotes.week !== weekKey()) d.coverVotes = freshCoverVotes();
         if (!d.coverVotes.votes || typeof d.coverVotes.votes !== 'object') d.coverVotes.votes = {};
         // migração: avisos já lidos (ids de atualizações do diário)
         if (!Array.isArray(d.seenUpdateIds)) d.seenUpdateIds = [];
+        // migração: projetos salvos, categorias seguidas, perfil, histórico
+        // de capas e conquistas (estados salvos antes dessas funções)
+        if (!Array.isArray(d.saved)) d.saved = [];
+        if (!Array.isArray(d.followedCategories)) d.followedCategories = [];
+        if (!d.profile || typeof d.profile !== 'object') d.profile = freshProfile();
+        else d.profile = Object.assign(freshProfile(), d.profile);
+        if (!Array.isArray(d.coverHistory)) d.coverHistory = [];
+        if (!d.achievements || typeof d.achievements !== 'object') d.achievements = {};
+        // conquistas ganhas antes desta versão, inferidas do estado real
+        // (só projetos criados pelo usuário — os 2 de exemplo não contam)
+        const userProjects = d.projects.filter(p => !(p.id || '').startsWith('seed-'));
+        if (userProjects.length) d.achievements.firstProject = true;
+        if (userProjects.some(p => (p.diary || []).length)) d.achievements.firstDiary = true;
+        if (userProjects.some(p => (p.gallery || []).length || (p.diary || []).some(x => x.photo) || (p.cover || '').indexOf('data:') === 0)) d.achievements.firstPhoto = true;
+        if (userProjects.some(p => p.followed)) d.achievements.firstFollow = true;
         return d;
       }
       // estado salvo vazio (ex.: salvo sem projetos): não devolve feed vazio,
       // cai para o re-seed abaixo com os 2 projetos de exemplo.
     }
   } catch (e) { /* dados corrompidos: recomeça com os exemplos */ }
-  const d = { projects: seed(), coverVotes: freshCoverVotes(), seenUpdateIds: [] };
+  const d = freshState();
   save(d); return d;
 }
 function save(d) { state = d; try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { alert('Não consegui salvar (localStorage cheio ou bloqueado).'); } if (!applyingCloudData) scheduleCloudSync(); }
@@ -254,13 +294,38 @@ const byId = id => projects().find(p => p.id === id);
 // ---- Revista / Capa da semana ----
 // Um voto por categoria por semana. Votar em outro projeto da mesma categoria
 // move o voto; votar de novo no mesmo projeto remove o voto.
+// Quando a semana vira (segunda-feira), os vencedores da semana anterior
+// entram no histórico de capas antes de os votos zerarem.
+function closeCoverWeekIfNeeded() {
+  if (!state.coverVotes || typeof state.coverVotes !== 'object') { state.coverVotes = freshCoverVotes(); return; }
+  if (!state.coverVotes.votes || typeof state.coverVotes.votes !== 'object') state.coverVotes.votes = {};
+  if (state.coverVotes.week === weekKey()) return;
+  const oldWeek = state.coverVotes.week;
+  if (!Array.isArray(state.coverHistory)) state.coverHistory = [];
+  Object.keys(state.coverVotes.votes).forEach(cat => {
+    const pid = state.coverVotes.votes[cat];
+    const p = byId(pid);
+    if (!p) return;
+    // não duplica a mesma semana + categoria no histórico
+    if (state.coverHistory.some(h => h.week === oldWeek && h.category === cat)) return;
+    state.coverHistory.unshift({ week: oldWeek, category: cat, projectId: pid, title: p.name });
+  });
+  state.coverVotes = freshCoverVotes();
+  save(state);
+}
+// "2026-12-07" -> "Semana de 07/12/2026" (segunda-feira daquela semana)
+function formatWeekLabel(week) {
+  const parts = String(week || '').split('-');
+  if (parts.length !== 3) return week;
+  return 'Semana de ' + parts[2] + '/' + parts[1] + '/' + parts[0];
+}
 function coverVoteFor(category) {
-  if (!state.coverVotes || state.coverVotes.week !== weekKey()) state.coverVotes = freshCoverVotes();
+  closeCoverWeekIfNeeded();
   return state.coverVotes.votes[category] || null;
 }
 function isCoverOfWeek(p) { return coverVoteFor(p.category) === p.id; }
 function toggleCoverVote(p) {
-  if (!state.coverVotes || state.coverVotes.week !== weekKey()) state.coverVotes = freshCoverVotes();
+  closeCoverWeekIfNeeded();
   if (state.coverVotes.votes[p.category] === p.id) delete state.coverVotes.votes[p.category];
   else state.coverVotes.votes[p.category] = p.id;
   save(state);
@@ -268,6 +333,50 @@ function toggleCoverVote(p) {
 function coverWinnerFor(category) {
   const id = coverVoteFor(category);
   return id ? byId(id) || null : null;
+}
+
+// ---- Projetos salvos ----
+// Salvos ficam em state.saved (ids dos projetos); vão para a nuvem no
+// documento do usuário (users/{uid}), junto com os votos da capa.
+function isSaved(p) { return (state.saved || []).includes(p.id); }
+function toggleSave(p) {
+  if (!Array.isArray(state.saved)) state.saved = [];
+  const i = state.saved.indexOf(p.id);
+  if (i >= 0) state.saved.splice(i, 1);
+  else state.saved.push(p.id);
+  save(state);
+}
+
+// ---- Categorias seguidas ----
+// Segue-se a categoria principal do projeto (a mesma usada nos filtros):
+// Automotivo, Carros em jogos ou Outra.
+const MAIN_CATEGORIES = ['Automotivo', 'Carros em jogos', 'Outra'];
+function toggleFollowCategory(cat) {
+  if (!MAIN_CATEGORIES.includes(cat)) return;
+  if (!Array.isArray(state.followedCategories)) state.followedCategories = [];
+  const i = state.followedCategories.indexOf(cat);
+  if (i >= 0) state.followedCategories.splice(i, 1);
+  else state.followedCategories.push(cat);
+  save(state);
+}
+
+// ---- Conquistas ----
+// Ganhas só por atividade real, nunca inventadas: as 4 primeiras são
+// marcadas no momento da ação; as 2 últimas são calculadas do estado.
+function earnAchievement(id) {
+  if (!state.achievements || typeof state.achievements !== 'object') state.achievements = {};
+  if (!state.achievements[id]) { state.achievements[id] = true; save(state); }
+}
+function computeAchievements() {
+  const a = state.achievements || {};
+  return [
+    { id: 'firstProject', title: 'Primeiro projeto', desc: 'Crie seu primeiro projeto', earned: !!a.firstProject },
+    { id: 'firstDiary', title: 'Primeira atualização', desc: 'Publique a primeira atualização no diário de um projeto', earned: !!a.firstDiary },
+    { id: 'firstPhoto', title: 'Primeira foto', desc: 'Adicione a primeira foto a um projeto (capa, galeria ou diário)', earned: !!a.firstPhoto },
+    { id: 'firstFollow', title: 'Primeiro projeto seguido', desc: 'Siga um projeto', earned: !!a.firstFollow },
+    { id: 'coverWinner', title: 'Capa da semana', desc: 'Tenha um projeto seu como capa da semana', earned: MAIN_CATEGORIES.some(cat => { const w = coverWinnerFor(cat); return w && isMine(w); }) },
+    { id: 'completed', title: 'Projeto concluído', desc: 'Conclua um projeto (status Concluído)', earned: projects().some(p => p.status === 'Concluído') }
+  ];
 }
 
 // ---- Avisos ----
@@ -314,7 +423,7 @@ $('#tabs').addEventListener('click', e => { const b = e.target.closest('button[d
 $('#restoreSeedsBtn').addEventListener('click', () => {
   if (!confirm('Restaurar os 2 projetos de exemplo? Isso apaga os projetos atuais salvos neste navegador.')) return;
   localStorage.removeItem(KEY);
-  state = { projects: seed(), coverVotes: freshCoverVotes(), seenUpdateIds: [] };
+  state = freshState();
   save(state); renderAll();
 });
 $('#backBtn').addEventListener('click', () => showTab(currentTab === 'detail' ? 'home' : currentTab));
@@ -333,7 +442,7 @@ function cardHtml(p) {
   return `<article class="card project-card" data-id="${p.id}" tabindex="0">
     ${coverHtml(p)}
     <div class="body">
-      <h3>${esc(p.name)} ${p.pinned ? '<span class="chip gold">📌 Fixado</span>' : ''} ${isCoverOfWeek(p) ? '<span class="chip gold">📰 Capa da semana</span>' : ''}</h3>
+      <h3>${esc(p.name)} ${p.pinned ? '<span class="chip gold">📌 Fixado</span>' : ''} ${isCoverOfWeek(p) ? '<span class="chip gold">📰 Capa da semana</span>' : ''} ${isSaved(p) ? '<span class="chip gold">🔖 Salvo</span>' : ''}</h3>
       <div><span class="chip">${esc(p.category)}</span>${p.subcategory ? `<span class="chip">${esc(p.subcategory)}</span>` : ''}<span class="chip grey">${esc(p.status)}</span>${visibilityBadge(p)}</div>
       <p class="muted">${esc(p.description)}</p>
       ${progressHtml(p)}
@@ -349,7 +458,7 @@ function bindCards(container) {
   });
 }
 function renderCoverOfWeek() {
-  const categories = ['Automotivo', 'Carros em jogos', 'Outra'];
+  const categories = MAIN_CATEGORIES;
   $('#coverOfWeek').innerHTML = categories.map(cat => {
     const winner = coverWinnerFor(cat);
     if (!winner) return `<div class="card cover-winner empty"><h3>${esc(cat)}</h3><p class="muted">Ainda sem voto nesta semana. Abra um projeto da categoria e vote em "Votar capa da semana".</p></div>`;
@@ -363,6 +472,21 @@ function renderCoverOfWeek() {
     </article>`;
   }).join('');
   bindCards($('#coverOfWeek'));
+}
+function renderCoverHistory() {
+  const el = $('#coverHistory'); if (!el) return;
+  const h = state.coverHistory || [];
+  if (!h.length) { el.innerHTML = '<p class="muted">Ainda não há capas anteriores. Quando a semana virar, a capa desta semana entra para o histórico.</p>'; return; }
+  el.innerHTML = h.map(item => `<div class="update-item" data-id="${item.projectId}" tabindex="0">
+      <div><b>${esc(item.title)}</b> <span class="chip gold">📰 Capa da semana</span>
+      <span class="muted">${esc(formatWeekLabel(item.week))} · ${esc(item.category)}</span></div>
+    </div>`).join('');
+  $$('.update-item', el).forEach(itemEl => {
+    if (!byId(itemEl.dataset.id)) return;
+    const open = () => openDetail(itemEl.dataset.id);
+    itemEl.addEventListener('click', open);
+    itemEl.addEventListener('keydown', e => { if (e.key === 'Enter') open(); });
+  });
 }
 function renderNotices() {
   const updates = followedDiaryUpdates();
@@ -384,6 +508,7 @@ function renderFeed() {
   $('#feed').innerHTML = list.map(cardHtml).join('') || '<p class="muted">Nenhum projeto ainda. Crie o primeiro na aba Criar.</p>';
   bindCards($('#feed'));
   renderCoverOfWeek();
+  renderCoverHistory();
   renderLatestUpdates();
 }
 function renderLatestUpdates() {
@@ -414,12 +539,15 @@ function renderExplore() {
   const q = ($('#q').value || '').toLowerCase();
   const cat = $('#filterCategory').value, sub = $('#filterSub').value, st = $('#filterStatus').value;
   const foll = $('#filterFollowed').checked, miles = $('#filterMilestones').checked;
+  const savedOnly = $('#filterSaved').checked, followedCats = $('#filterFollowedCats').checked;
   const list = projects().filter(p => isVisibleToMe(p)).filter(p => {
     if (cat && p.category !== cat) return false;
     if (sub && p.subcategory !== sub) return false;
     if (st && p.status !== st) return false;
     if (foll && !p.followed) return false;
     if (miles && !p.diary.some(d => d.milestone)) return false;
+    if (savedOnly && !isSaved(p)) return false;
+    if (followedCats && !(state.followedCategories || []).includes(p.category)) return false;
     if (q && !(p.name + ' ' + p.description + ' ' + (p.inGame ? p.inGame.game + ' ' + p.inGame.car : '')).toLowerCase().includes(q)) return false;
     return true;
   });
@@ -431,7 +559,7 @@ function renderExplore() {
   $('#exploreList').innerHTML = list.map(cardHtml).join('') || '<p class="muted">Nenhum projeto bate com esses filtros.</p>';
   bindCards($('#exploreList'));
 }
-['q', 'filterCategory', 'filterSub', 'filterStatus', 'filterFollowed', 'filterMilestones', 'sortBy'].forEach(id => {
+['q', 'filterCategory', 'filterSub', 'filterStatus', 'filterFollowed', 'filterMilestones', 'filterSaved', 'filterFollowedCats', 'sortBy'].forEach(id => {
   $('#' + id).addEventListener('input', renderExplore);
   $('#' + id).addEventListener('change', renderExplore);
 });
@@ -439,6 +567,28 @@ function renderExplore() {
 // ---- perfil ----
 function renderProfile() {
   renderAuth();
+  const prof = state.profile || freshProfile();
+  const initial = ((prof.name || 'Gabriel').trim().charAt(0) || 'G').toUpperCase();
+  $('#profileView').innerHTML = `<div class="card profile-card">
+      ${prof.photo ? `<div class="avatar avatar-photo"><img src="${prof.photo}" alt="Foto de perfil de ${esc(prof.name)}"></div>` : `<div class="avatar">${esc(initial)}</div>`}
+      <div><h2>${esc(prof.name || 'Gabriel')}</h2>
+      <p class="muted">${esc(prof.city || '')}${prof.city && prof.bio ? ' · ' : ''}${esc(prof.bio || '')}</p>
+      ${prof.interests ? `<p class="muted">Interesses: ${esc(prof.interests)}</p>` : ''}</div>
+      <button class="btn" id="editProfileBtn" type="button">✏️ Editar perfil</button>
+    </div>`;
+  $('#editProfileBtn').addEventListener('click', showProfileForm);
+  // Categorias que você segue (categoria principal do projeto)
+  const followedCats = state.followedCategories || [];
+  $('#categoryFollow').innerHTML = MAIN_CATEGORIES.map(c => {
+    const on = followedCats.includes(c);
+    return `<button class="btn ${on ? 'active' : ''}" data-cat="${esc(c)}" type="button">${on ? '✅ ' : '＋ '}${esc(c)}</button>`;
+  }).join('');
+  $$('#categoryFollow [data-cat]').forEach(b => b.addEventListener('click', () => { toggleFollowCategory(b.dataset.cat); renderAll(); }));
+  // Conquistas (só atividade real — ver computeAchievements)
+  $('#achievements').innerHTML = computeAchievements().map(a => `<div class="achievement ${a.earned ? 'earned' : 'locked'}">
+      <span class="ach-icon">${a.earned ? '🏆' : '🔒'}</span>
+      <div><b>${esc(a.title)}</b><p class="muted">${esc(a.desc)}</p></div>
+    </div>`).join('');
   const all = projects();
   const likes = all.reduce((s, p) => s + p.likes, 0);
   const comments = all.reduce((s, p) => s + p.comments.length, 0);
@@ -448,11 +598,49 @@ function renderProfile() {
     [likes, 'curtidas'], [comments, 'comentários'],
     [all.filter(p => p.followed).length, 'seguindo'], [photos, 'fotos na galeria']
   ].map(([n, l]) => `<div class="stat"><b>${n}</b>${l}</div>`).join('');
+  const saved = all.filter(p => isSaved(p) && isVisibleToMe(p));
+  $('#savedList').innerHTML = saved.map(cardHtml).join('') || '<p class="muted">Nenhum projeto salvo ainda. Abra um projeto e toque em "Salvar".</p>';
+  bindCards($('#savedList'));
   const foll = all.filter(p => p.followed);
   $('#followedList').innerHTML = foll.map(cardHtml).join('') || '<p class="muted">Você ainda não segue nenhum projeto.</p>';
   bindCards($('#followedList'));
   $('#myProjects').innerHTML = all.filter(isMine).map(cardHtml).join('') || '<p class="muted">Você ainda não criou nenhum projeto.</p>';
   bindCards($('#myProjects'));
+}
+
+// ---- editar perfil ----
+let pendingProfilePhoto = '';
+function showProfileForm() {
+  const prof = state.profile || freshProfile();
+  pendingProfilePhoto = prof.photo || '';
+  $('#pfName').value = prof.name || '';
+  $('#pfCity').value = prof.city || '';
+  $('#pfBio').value = prof.bio || '';
+  $('#pfInterests').value = prof.interests || '';
+  const pv = $('#profilePhotoPreview');
+  if (pendingProfilePhoto) { pv.innerHTML = `<img src="${pendingProfilePhoto}" alt="Foto de perfil atual"> <button type="button" class="btn small" id="removeProfilePhoto">Remover foto</button>`; pv.classList.remove('hidden'); bindRemoveProfilePhoto(); }
+  else { pv.classList.add('hidden'); pv.innerHTML = ''; }
+  $('#profileFormCard').classList.remove('hidden');
+  $('#profileFormCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function bindRemoveProfilePhoto() {
+  const b = $('#removeProfilePhoto');
+  if (b) b.addEventListener('click', () => { pendingProfilePhoto = ''; const pf = $('#pfPhoto'); if (pf) pf.value = ''; const pv = $('#profilePhotoPreview'); pv.classList.add('hidden'); pv.innerHTML = ''; });
+}
+// Foto de perfil: mesmo padrão das outras fotos — clicar para escolher ou
+// arrastar e soltar; só a prévia, a foto entra ao clicar em "Salvar perfil".
+function stageProfilePhoto(file) {
+  const input = $('#pfPhoto');
+  if (!input) return false;
+  if (!isImageFile(file)) { showDropError($('#profilePhotoDropError'), 'Só dá para enviar fotos (imagem). Esse arquivo não é uma imagem.'); return false; }
+  clearDropError($('#profilePhotoDropError'));
+  stageFileIntoInput(input, file);
+  readFile(file, src => {
+    pendingProfilePhoto = src;
+    const pv = $('#profilePhotoPreview');
+    if (pv) { pv.innerHTML = `<img src="${src}" alt="Pré-visualização da foto de perfil"> <button type="button" class="btn small" id="removeProfilePhoto">Remover foto</button>`; pv.classList.remove('hidden'); bindRemoveProfilePhoto(); }
+  });
+  return true;
 }
 
 // ---- detalhe do projeto ----
@@ -480,6 +668,7 @@ function renderDetail() {
       <div class="row">
         <button class="btn ${p.liked ? 'active' : ''}" id="likeBtn">❤️ Curtir (${p.likes})</button>
         <button class="btn ${p.followed ? 'active' : ''}" id="followBtn">${p.followed ? '✅ Seguindo' : '＋ Seguir projeto'}</button>
+        <button class="btn ${isSaved(p) ? 'active' : ''}" id="saveBtn">${isSaved(p) ? '🔖 Salvo' : '🔖 Salvar'}</button>
         <button class="btn" id="pinBtn">${p.pinned ? '📌 Fixado' : '📍 Fixar'}</button>
         <button class="btn" id="editBtn">✏️ Editar</button>
       </div>
@@ -553,7 +742,8 @@ function renderDetail() {
   $('#milestonesBtn').addEventListener('click', () => { onlyMilestones = !onlyMilestones; $('#milestonesBtn').textContent = onlyMilestones ? 'Mostrar todas' : 'Só os marcos'; drawDiary(); });
   $('#likeBtn').addEventListener('click', () => { p.liked = !p.liked; p.likes += p.liked ? 1 : -1; refresh(); });
   $('#coverVoteBtn').addEventListener('click', () => { toggleCoverVote(p); refresh(); });
-  $('#followBtn').addEventListener('click', () => { p.followed = !p.followed; refresh(); });
+  $('#followBtn').addEventListener('click', () => { p.followed = !p.followed; if (p.followed) earnAchievement('firstFollow'); refresh(); });
+  $('#saveBtn').addEventListener('click', () => { toggleSave(p); refresh(); });
   $('#pinBtn').addEventListener('click', () => { p.pinned = !p.pinned; refresh(); });
   $('#editBtn').addEventListener('click', () => startEdit(p));
   $$('#gallery [data-del-photo]').forEach(b => b.addEventListener('click', () => { p.gallery.splice(+b.dataset.delPhoto, 1); refresh(); }));
@@ -564,13 +754,13 @@ function renderDetail() {
 
   $('#addPhotoBtn').addEventListener('click', () => {
     const f = $('#galleryFile').files[0]; if (!f) return alert('Escolha uma foto primeiro.');
-    readFile(f, src => { p.gallery.push({ src, caption: $('#galleryCaption').value.trim() }); refresh(); });
+    readFile(f, src => { p.gallery.push({ src, caption: $('#galleryCaption').value.trim() }); earnAchievement('firstPhoto'); refresh(); });
   });
   $('#addDiaryBtn').addEventListener('click', () => {
     const title = $('#dTitle').value.trim(); if (!title) return alert('Dê um título para a atualização.');
     const entry = { id: uid(), title, text: $('#dText').value.trim(), date: today(), milestone: $('#dMilestone').checked, photo: '' };
     const f = $('#dPhoto').files[0];
-    const done = () => { p.diary.unshift(entry); (state.seenUpdateIds = state.seenUpdateIds || []).push(entry.id); refresh(); };
+    const done = () => { p.diary.unshift(entry); (state.seenUpdateIds = state.seenUpdateIds || []).push(entry.id); earnAchievement('firstDiary'); if (entry.photo) earnAchievement('firstPhoto'); refresh(); };
     if (f) readFile(f, src => { entry.photo = src; done(); }); else done();
   });
   $('#addCommentBtn').addEventListener('click', () => {
@@ -648,10 +838,12 @@ function stageDiaryFile(file) {
   });
   return true;
 }
-// Campo de foto ativo na página: capa (aba Criar) ou galeria (página do projeto).
+// Campo de foto ativo na página: capa (aba Criar), galeria (página do
+// projeto) ou foto de perfil (aba Perfil, com o formulário aberto).
 function activePhotoTarget() {
   if (detailId && !$('#detail').classList.contains('hidden')) return { kind: 'gallery', label: ' — ela vai para a galeria do projeto' };
   if (currentTab === 'create') return { kind: 'cover', label: ' — ela vai para a foto de capa' };
+  if (currentTab === 'profile') return { kind: 'profile', label: ' — ela vai para a sua foto de perfil' };
   return null;
 }
 // Soltar em qualquer outro lugar da página: mostra o overlay e a foto vai
@@ -680,6 +872,7 @@ window.addEventListener('drop', e => {
   if (!t) return;
   if (t.kind === 'cover') handleCoverFile(file);
   else if (t.kind === 'gallery') stageGalleryFile(file);
+  else if (t.kind === 'profile') { showProfileForm(); stageProfilePhoto(file); }
 });
 
 // ---- criar / editar ----
@@ -718,6 +911,8 @@ $('#projectForm').addEventListener('submit', e => {
     Object.assign(byId(editId), data);
   } else {
     state.projects.unshift({ id: uid(), ...data, pinned: false, liked: false, likes: 0, followed: false, gallery: [], comments: [], diary: [], createdAt: today() });
+    earnAchievement('firstProject');
+    if (data.cover) earnAchievement('firstPhoto');
   }
   save(state); resetForm(); showTab('projects');
 });
@@ -746,10 +941,32 @@ function resetForm() {
 }
 $('#cancelEditBtn').addEventListener('click', resetForm);
 
+// ---- editar perfil: formulário (HTML estático na aba Perfil) ----
+$('#profileForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('#pfName').value.trim();
+  if (!name) return alert('Dê um nome para o seu perfil.');
+  state.profile = Object.assign(freshProfile(), state.profile || {}, {
+    name, city: $('#pfCity').value.trim(), bio: $('#pfBio').value.trim(),
+    interests: $('#pfInterests').value.trim(), photo: pendingProfilePhoto || ''
+  });
+  save(state);
+  $('#profileFormCard').classList.add('hidden');
+  renderAll();
+});
+$('#cancelProfileBtn').addEventListener('click', () => { pendingProfilePhoto = ''; $('#profileFormCard').classList.add('hidden'); });
+$('#pfPhoto').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  stageProfilePhoto(f);
+});
+attachDropZone($('#profilePhotoDropzone'), stageProfilePhoto, $('#profilePhotoDropError'));
+
 // ---- render geral ----
 function renderAll() {
   renderFeed(); renderProjects(); renderExplore(); renderNotices(); renderProfile();
   updateNoticesBadge();
   if (detailId) renderDetail();
 }
-toggleInGame(); toggleCustomSub(); initFirebase(); renderAuth(); renderAll();
+toggleInGame(); toggleCustomSub(); initFirebase(); renderAuth();
+closeCoverWeekIfNeeded(); // semana virou? vencedores antigos vão para o histórico
+renderAll();

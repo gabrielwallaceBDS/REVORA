@@ -6,7 +6,8 @@ rules_version = '2';
 // ou bloqueado: as regras padrão de produção negam tudo.
 // ATENÇÃO: estas regras NÃO protegem fotos — as fotos ficam só no navegador
 // (localStorage), porque o Cloud Storage não está habilitado (exige Blaze pago).
-// Só são guardados na nuvem: nome, e-mail de login e os dados dos projetos.
+// Só são guardados na nuvem: nome, e-mail de login, os dados dos projetos,
+// projetos salvos, categorias seguidas, perfil (sem foto) e histórico de capas.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -26,7 +27,9 @@ service cloud.firestore {
     }
 
     // Perfil do usuário: só o próprio dono lê e escreve.
-    // Guarda só: displayName, email, coverVotes, seenUpdateIds.
+    // Guarda só: displayName, email, coverVotes, seenUpdateIds, saved,
+    // followedCategories, profile (nome, cidade, bio, interesses — sem foto,
+    // que fica só no navegador), coverHistory e achievements.
     match /users/{userId} {
       allow read, write: if isSignedIn() && request.auth.uid == userId;
     }
