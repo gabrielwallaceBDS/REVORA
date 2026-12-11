@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>REVORA — Onde projetos ganham vida</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">REVORA</span><span class="tagline">Onde projetos ganham vida e histórias são compartilhadas</span></div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="home" class="active">Início</button>
+    <button data-tab="projects">Projetos</button>
+    <button data-tab="create">Criar</button>
+    <button data-tab="explore">Explorar</button>
+    <button data-tab="profile">Perfil</button>
+  </nav>
+</header>
+
+<main>
+  <!-- INÍCIO / FEED -->
+  <section id="tab-home" class="tab active">
+    <h1>Feed</h1>
+    <p class="muted">Projetos em destaque. Os fixados ficam no topo.</p>
+    <div id="feed" class="grid"></div>
+  </section>
+
+  <!-- PROJETOS -->
+  <section id="tab-projects" class="tab">
+    <h1>Projetos</h1>
+    <p class="muted">Todos os projetos, do mais recente ao mais antigo.</p>
+    <div id="projectList" class="grid"></div>
+  </section>
+
+  <!-- CRIAR / EDITAR -->
+  <section id="tab-create" class="tab">
+    <h1 id="formTitle">Criar projeto</h1>
+    <form id="projectForm" class="card form">
+      <input type="hidden" id="editId" value="">
+      <label>Nome do projeto *<input id="fName" required maxlength="120" placeholder="Ex.: Nissan Silvia S15 — restauração"></label>
+      <div class="row">
+        <label>Categoria *
+          <select id="fCategory" required>
+            <option value="Automotivo">Automotivo</option>
+            <option value="Carros em jogos">Carros em jogos</option>
+            <option value="Outra">Outra</option>
+          </select>
+        </label>
+        <label>Subcategoria (estilo)
+          <select id="fSubcategory">
+            <option value="">— nenhuma —</option>
+            <option>JDM</option><option>Stance</option><option>Drift</option><option>Drag</option>
+            <option>Rally</option><option>Track / Time Attack</option><option>Restomod</option>
+            <option>Clássico</option><option>Off-road</option><option value="Outro">Outro (digitar)</option>
+          </select>
+        </label>
+      </div>
+      <label id="customSubWrap" class="hidden">Digite a subcategoria *<input id="fCustomSub" maxlength="60" placeholder="Ex.: Lowrider"></label>
+      <label>Descrição *<textarea id="fDesc" required rows="3" placeholder="Conta a história do projeto..."></textarea></label>
+      <label>Objetivo<input id="fGoal" maxlength="200" placeholder="Ex.: deixar o carro pronto para track day"></label>
+      <div class="row">
+        <label>Status
+          <select id="fStatus">
+            <option>Em andamento</option><option>Pausado</option><option>Concluído</option>
+          </select>
+        </label>
+        <label>Foto de capa<input type="file" id="fCover" accept="image/*"></label>
+      </div>
+      <div id="coverPreview" class="cover-preview hidden"></div>
+
+      <fieldset id="inGameFields" class="hidden">
+        <legend>Ficha do carro no jogo</legend>
+        <div class="row">
+          <label>Jogo *<input id="fGame" maxlength="80" placeholder="Ex.: Forza Horizon 6"></label>
+          <label>Carro *<input id="fCar" maxlength="80" placeholder="Ex.: Nissan Silvia S15 1999"></label>
+        </div>
+        <label>Build / Tunagem<textarea id="fBuild" rows="2" placeholder="Peças, ajustes, potência..."></textarea></label>
+        <label>Design / Livery<input id="fDesign" maxlength="200" placeholder="Ex.: livery preta e laranja, rodas bronze"></label>
+        <div class="row">
+          <label>Código do tune (opcional)<input id="fTuneCode" maxlength="60"></label>
+          <label>Código do design (opcional)<input id="fDesignCode" maxlength="60"></label>
+        </div>
+      </fieldset>
+
+      <div class="row">
+        <button type="submit" class="btn primary" id="submitBtn">Criar projeto</button>
+        <button type="button" class="btn" id="cancelEditBtn" hidden>Cancelar edição</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- EXPLORAR -->
+  <section id="tab-explore" class="tab">
+    <h1>Explorar</h1>
+    <div class="card filters">
+      <input id="q" type="search" placeholder="Buscar por nome, carro, jogo...">
+      <select id="filterCategory"><option value="">Todas as categorias</option><option>Automotivo</option><option>Carros em jogos</option><option>Outra</option></select>
+      <select id="filterSub"><option value="">Todos os estilos</option><option>JDM</option><option>Stance</option><option>Drift</option><option>Drag</option><option>Rally</option><option>Track / Time Attack</option><option>Restomod</option><option>Clássico</option><option>Off-road</option></select>
+      <select id="filterStatus"><option value="">Todos os status</option><option>Em andamento</option><option>Pausado</option><option>Concluído</option></select>
+      <label class="check"><input type="checkbox" id="filterFollowed"> Só os que eu sigo</label>
+      <label class="check"><input type="checkbox" id="filterMilestones"> Só com marcos</label>
+    </div>
+    <div id="exploreList" class="grid"></div>
+  </section>
+
+  <!-- PERFIL -->
+  <section id="tab-profile" class="tab">
+    <h1>Perfil</h1>
+    <div class="card profile-card">
+      <div class="avatar">G</div>
+      <div><h2>Gabriel</h2><p class="muted">Curitiba, PR · Criador do REVORA</p></div>
+    </div>
+    <div id="stats" class="stats"></div>
+    <h2>Projetos que você segue</h2>
+    <div id="followedList" class="grid"></div>
+    <h2>Meus projetos</h2>
+    <div id="myProjects" class="grid"></div>
+  </section>
+
+  <!-- DETALHE DO PROJETO -->
+  <section id="detail" class="tab hidden">
+    <button class="btn" id="backBtn">← Voltar</button>
+    <div id="detailContent"></div>
+  </section>
+</main>
+
+<footer class="footer muted">REVORA · dados salvos só no seu navegador (localStorage) · sem login, sem Firebase — por enquanto.</footer>
+<script src="app.js"></script>
+</body>
+</html>
