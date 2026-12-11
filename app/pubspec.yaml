@@ -1,0 +1,29 @@
+name: revora
+description: "REVORA — onde projetos ganham vida e histórias são compartilhadas. MVP: projetos, diário, feed, explorar e perfil, com persistência local."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.3.0
+  # Upload de fotos (2026-12-10): image_picker para escolher da galeria
+  # ou tirar foto; path_provider para copiar a foto para a pasta de
+  # documentos do app, onde ela sobrevive a reinícios. O image_picker
+  # fica limitado a <1.2.0 de propósito: a 1.2.x exige Dart ^3.11 /
+  # Flutter >=3.41.0, no limite do Flutter 3.41.2 do PC do Gabriel,
+  # enquanto a 1.1.x (Dart >=3.4) funciona nos dois. O path_provider
+  # 2.1.6 exige Flutter >=3.38.0, também OK nos dois.
+  image_picker: '>=1.1.2 <1.2.0'
+  path_provider: ^2.1.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
