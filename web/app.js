@@ -14,7 +14,7 @@ function seed() {
       category: 'Automotivo', subcategory: 'JDM', status: 'Em andamento', progress: 45,
       description: 'Restauração de um Silvia S15 com pegada stance: suspensão, rodas e detalhes originais preservados, com o diário de cada etapa do projeto.',
       goal: 'Deixar o S15 pronto para encontros e fotos, com a stance certa.',
-      cover: '', pinned: true, liked: false, likes: 12, followed: true,
+      cover: 'https://images.unsplash.com/photo-1502877338535-766e1452684a?w=1200&q=80&auto=format&fit=crop', pinned: true, liked: false, likes: 12, followed: true,
       inGame: null, gallery: [],
       comments: [{ id: uid(), author: 'Gabriel', text: 'Projeto que começou tudo no REVORA.', date: '2026-12-10' }],
       diary: [
@@ -28,7 +28,7 @@ function seed() {
       category: 'Carros em jogos', subcategory: 'Drift', status: 'Em andamento', progress: 60,
       description: 'Projeto de carro tunado dentro do Forza Horizon 6: build de drift, ajustes finos de tune e um design novo a cada temporada.',
       goal: 'Um tune de drift estável, que segure o ângulo sem perder velocidade.',
-      cover: '', pinned: false, liked: false, likes: 23, followed: false,
+      cover: 'https://images.unsplash.com/photo-1552519507-da3b142c6e3d?w=1200&q=80&auto=format&fit=crop', pinned: false, liked: false, likes: 23, followed: false,
       inGame: { game: 'Forza Horizon 6', car: 'Nissan Silvia S15 1999', build: 'Turbo, suspensão mais firme, diferencial travado e pneus de drift. Ajuste fino de cambagem e pressão dos pneus.', design: 'Livery preta e laranja, rodas bronze.', tuneCode: '', designCode: '' },
       gallery: [],
       comments: [],
@@ -47,11 +47,13 @@ function load() {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      if (Array.isArray(d.projects)) {
+      if (Array.isArray(d.projects) && d.projects.length > 0) {
         // migração: projetos salvos antes do progresso ganham progress 0
         d.projects.forEach(p => { if (typeof p.progress !== 'number') p.progress = 0; });
         return d;
       }
+      // estado salvo vazio (ex.: salvo sem projetos): não devolve feed vazio,
+      // cai para o re-seed abaixo com os 2 projetos de exemplo.
     }
   } catch (e) { /* dados corrompidos: recomeça com os exemplos */ }
   const d = { projects: seed() };
@@ -74,6 +76,12 @@ function showTab(name) {
   renderAll();
 }
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); });
+$('#restoreSeedsBtn').addEventListener('click', () => {
+  if (!confirm('Restaurar os 2 projetos de exemplo? Isso apaga os projetos atuais salvos neste navegador.')) return;
+  localStorage.removeItem(KEY);
+  state = { projects: seed() };
+  save(state); renderAll();
+});
 $('#backBtn').addEventListener('click', () => showTab(currentTab === 'detail' ? 'home' : currentTab));
 
 // ---- cartões ----
